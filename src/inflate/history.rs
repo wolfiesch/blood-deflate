@@ -10,6 +10,10 @@ pub(crate) const WINDOW: usize = 1 << 15;
 pub(crate) const SLACK: usize = 40;
 pub(crate) const LONGEST: usize = 258;
 
+/// Output one step of the main loop may touch: three literals, the longest
+/// match and what its last chunk writes too far.
+pub(crate) const ROOM: usize = 3 + LONGEST + SLACK;
+
 /// Output buffers this large are written directly.
 pub(crate) const DIRECT: usize = 1 << 16;
 
@@ -29,11 +33,11 @@ impl History {
         &self.buffer[..self.end]
     }
 
-    /// Make room after the history for `room` bytes, at most `DIRECT`, and a
-    /// whole match in chunks. This may move the history.
+    /// Make room after the history for `room` bytes, at most `DIRECT`, and one
+    /// more step of the main loop. This may move the history.
     pub(crate) fn reserve(&mut self, room: usize) {
-        const FULL: usize = WINDOW + DIRECT + LONGEST + SLACK;
-        let mut need = self.end + room + LONGEST + SLACK;
+        const FULL: usize = WINDOW + DIRECT + ROOM;
+        let mut need = self.end + room + ROOM;
         if need > FULL {
             self.buffer.copy_within(self.end - WINDOW..self.end, 0);
             need -= self.end - WINDOW;

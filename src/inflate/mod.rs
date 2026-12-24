@@ -10,7 +10,7 @@ mod huffman;
 
 use alloc::boxed::Box;
 use core::fmt;
-use history::{copy_exactly, copy_past, copy_roomy, History, DIRECT, LONGEST, SLACK, WINDOW};
+use history::{copy_exactly, copy_past, copy_roomy, History, DIRECT, LONGEST, ROOM, SLACK, WINDOW};
 use huffman::{Bits, Tables, CL_ORDER, END, FIXED, LITERAL, SPECIAL};
 
 /// A stream error. Reset the decoder before starting another stream.
@@ -135,6 +135,9 @@ pub struct Inflater {
     // Apart from the history, so that a call can borrow both at once.
     decoder: Decoder,
     history: History,
+    /// How much of the history's end is still to be written out. Decoding runs
+    /// a little past the caller's room rather than slow down before it.
+    pending: usize,
     total_in: u64,
     total_out: u64,
 }
@@ -184,6 +187,7 @@ impl Inflater {
                 }),
             },
             history: History::default(),
+            pending: 0,
             total_in: 0,
             total_out: 0,
         }
@@ -207,6 +211,7 @@ impl Inflater {
         decoder.window = WINDOW;
         decoder.adler.reset();
         self.history.clear();
+        self.pending = 0;
         self.total_in = 0;
         self.total_out = 0;
     }
@@ -223,10 +228,11 @@ impl Inflater {
 
     /// Whether a literal, match or completion is pending without further input.
     pub fn can_read_without_input(&self) -> bool {
-        matches!(
-            self.decoder.state,
-            State::Literal(_) | State::Copy { .. } | State::Done
-        )
+        self.pending > 0
+            || matches!(
+                self.decoder.state,
+                State::Literal(_) | State::Copy { .. } | State::Done
+            )
     }
 
     /// Return true only after the final block and any zlib trailer. Advance
@@ -237,14 +243,26 @@ impl Inflater {
     /// Output beyond the bytes counted by total_out is unspecified: a match
     /// copy may overwrite up to 39 bytes past its end, within `output`.
     pub fn decompress(&mut self, input: &[u8], output: &mut [u8]) -> Result<bool, Error> {
-        let mut rest = input;
         let Self {
-            decoder, history, ..
+            decoder,
+            history,
+            pending,
+            ..
         } = self;
+        let ready = output.len().min(*pending);
+        let (first, output) = output.split_at_mut(ready);
+        first.copy_from_slice(&history.past()[history.end - *pending..][..ready]);
+        *pending -= ready;
+        self.total_out += ready as u64;
+        if *pending > 0 {
+            return Ok(false);
+        }
+        let mut rest = input;
         // With no history yet, nothing is gained by going through the buffer.
         let direct = output.len() >= DIRECT || history.past().is_empty();
         let stop;
         let written;
+        let bytes;
         if direct {
             let mut out = Output {
                 past: history.past(),
@@ -255,6 +273,7 @@ impl Inflater {
             };
             stop = decoder.run(input, &mut rest, &mut out);
             written = out.at;
+            bytes = &output[..written];
         } else {
             history.reserve(output.len());
             let start = history.end;
@@ -266,9 +285,12 @@ impl Inflater {
                 at: start,
             };
             stop = decoder.run(input, &mut rest, &mut out);
-            written = out.at - start;
-            output[..written].copy_from_slice(out.written());
-            history.end += written;
+            history.end = out.at;
+            let decoded = out.at - start;
+            written = decoded.min(output.len());
+            *pending = decoded - written;
+            bytes = &history.buffer[start..history.end];
+            output[..written].copy_from_slice(&bytes[..written]);
         }
         if !matches!(stop, Ok(Stop::Input)) {
             decoder.unread(input, &mut rest);
@@ -277,15 +299,18 @@ impl Inflater {
         if let Err(error) = stop {
             decoder.state = State::Failed(error);
         } else if !matches!(decoder.state, State::Done) {
-            let bytes = &output[..written];
-            if direct && !matches!(decoder.state, State::Trailer) {
-                history.retain(bytes);
-            }
             if decoder.zlib {
                 decoder.adler.write(bytes);
             }
+            if direct && !matches!(decoder.state, State::Trailer) {
+                history.retain(&output[..written]);
+            }
         }
         self.total_out += written as u64;
+        if *pending > 0 {
+            // Completion or an error is reported once this has been written.
+            return Ok(false);
+        }
         stop.map(|stop| matches!(stop, Stop::Done))
     }
 }
@@ -378,7 +403,7 @@ impl Decoder {
                 }
                 State::Stored(0) | State::EndBlock => self.end_block(),
                 State::Stored(left) => {
-                    let n = left.min(input.len()).min(out.limit - out.at);
+                    let n = left.min(input.len()).min(out.room());
                     if n == 0 {
                         return Ok(Stop::Output);
                     }
@@ -433,11 +458,21 @@ impl Decoder {
                         &self.dynamic.tables
                     };
                     // Most of the buffer first, then up to its last few bytes.
-                    let bits = &mut self.bits;
-                    let mut next = codes::<false>(bits, input, out, tables)?;
-                    if matches!(next, State::Codes) {
-                        next = codes::<true>(bits, input, out, tables)?;
+                    let mut span = Span {
+                        bits: self.bits,
+                        input,
+                        past: out.past,
+                        buffer: out.buffer,
+                        at: out.at,
+                        limit: out.limit,
+                        next: Ok(State::Codes),
+                    };
+                    codes::<false>(&mut span, tables);
+                    if matches!(span.next, Ok(State::Codes)) {
+                        codes::<true>(&mut span, tables);
                     }
+                    (self.bits, *input, out.at) = (span.bits, span.input, span.at);
+                    let next = span.next?;
                     if !matches!(next, State::Codes) {
                         self.state = next;
                         continue;
@@ -457,7 +492,7 @@ impl Decoder {
                     }
                 }
                 State::Literal(byte) => {
-                    if out.at == out.limit {
+                    if out.room() == 0 {
                         return Ok(Stop::Output);
                     }
                     out.buffer[out.at] = byte;
@@ -481,7 +516,7 @@ impl Decoder {
                     State::Copy { length, distance }
                 }
                 State::Copy { length, distance } => {
-                    let n = length.min(out.limit - out.at);
+                    let n = length.min(out.room());
                     if n == 0 {
                         return Ok(Stop::Output);
                     }
@@ -523,52 +558,62 @@ struct Output<'a> {
     buffer: &'a mut [u8],
     start: usize,
     at: usize,
-    /// Where the caller's room ends. Copies may scribble up to `buffer`'s end.
+    /// Where the caller's room ends. Up to `ROOM` bytes after it, as far as
+    /// `buffer` goes, the main loop may still decode and copies may scribble.
     limit: usize,
 }
 
 impl Output<'_> {
+    fn room(&self) -> usize {
+        self.limit.saturating_sub(self.at)
+    }
     fn written(&self) -> &[u8] {
         &self.buffer[self.start..self.at]
     }
 }
 
-/// Output one step of the main loop may touch: three literals, the longest
-/// match and what its last chunk writes too far.
-const ROOM: usize = 3 + LONGEST + SLACK;
+/// What `codes` works on. One struct, because each pointer it had to keep for
+/// storing results would take a register from the loop.
+struct Span<'i, 'o> {
+    bits: Bits,
+    input: &'i [u8],
+    past: &'o [u8],
+    buffer: &'o mut [u8],
+    at: usize,
+    limit: usize,
+    next: Result<State, Error>,
+}
 
-/// Decode symbols while both buffers have slack. Return `Codes`, with the next
-/// symbol unread, near the end of either; the caller then goes field by field.
-/// `TAIL` needs less output room and checks every match against it instead.
+/// Decode symbols while both buffers have slack. Leave `next` at `Codes`, with
+/// that symbol unread, near the end of either; the caller goes field by field.
+/// With `ROOM` bytes after the limit, one step may run past it. `TAIL` needs
+/// less output room and checks every match against the limit instead.
 #[inline(never)]
-fn codes<const TAIL: bool>(
-    held: &mut Bits,
-    input: &mut &[u8],
-    output: &mut Output<'_>,
-    tables: &Tables,
-) -> Result<State, Error> {
+fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
     let room = if TAIL { 8 } else { ROOM };
-    if input.len() < 16 || output.limit - output.at < room {
-        return Ok(State::Codes);
-    }
     // Locals stay in registers.
-    let (mut bits, mut rest, mut at) = (*held, *input, output.at);
-    let (past, limit) = (output.past, output.limit);
-    // Slack may lie past the limit. The main variant ends `out` right after it,
-    // which shows the compiler that `room` bytes from `end` are in bounds.
-    let slack = if TAIL { room.max(LONGEST) } else { 0 } + SLACK;
-    let most = output.buffer.len().min(limit + slack);
-    let out = &mut output.buffer[..most];
+    let (mut bits, mut rest, mut at, limit) = (span.bits, span.input, span.at, span.limit);
+    if rest.len() < 16 || TAIL && at + room > limit {
+        return;
+    }
+    // Ending `out` here lets the main variant start a step only before the
+    // limit, and shows the compiler that `room` bytes from `end` are in bounds.
+    let slack = if TAIL { LONGEST + SLACK } else { ROOM - 1 };
+    let most = span.buffer.len().min(limit + slack);
+    let out = &mut span.buffer[..most];
     let Some(end) = out.len().checked_sub(room) else {
-        return Ok(State::Codes);
+        return;
     };
+    if at > end {
+        return;
+    }
     bits.fill(&mut rest);
     let mut entry = tables.lit.root(bits.word);
     // At the top, `entry` is the root entry for the unread bits, and at least
     // 56 are held. Refilling keeps it valid: it only adds bits above them. So
     // look up first and refill after, which keeps the refill off the critical
     // path wherever enough bits are sure to be left.
-    let result = loop {
+    span.next = loop {
         if rest.len() < 16 || at > end || TAIL && limit - at < room {
             break Ok(State::Codes);
         }
@@ -628,7 +673,7 @@ fn codes<const TAIL: bool>(
         }
         let distance = bits.value(entry);
         let inside = distance <= at;
-        if !inside && distance > past.len() + at {
+        if !inside && distance > span.past.len() + at {
             break Err(Error::Malformed);
         }
         if TAIL && length > limit - at {
@@ -636,7 +681,7 @@ fn codes<const TAIL: bool>(
         }
         entry = tables.lit.root(bits.word);
         if !inside {
-            copy_past(past, out, at, distance, length);
+            copy_past(span.past, out, at, distance, length);
         } else if TAIL && out.len() - at < LONGEST + SLACK {
             copy_exactly(out, at, distance, length);
         } else {
@@ -646,6 +691,5 @@ fn codes<const TAIL: bool>(
         bits.fill(&mut rest);
         at += length;
     };
-    (*held, *input, output.at) = (bits, rest, at);
-    result
+    (span.bits, span.input, span.at) = (bits, rest, at);
 }

@@ -171,6 +171,43 @@ fn checksum_error_reports_written_prefix_and_is_sticky() {
     assert_eq!(decoder.total_out(), 0);
 }
 
+#[test]
+fn checksum_error_waits_for_bytes_decoded_ahead() {
+    let mut bytes: Vec<_> = (0..10000u32).flat_map(|i| (i / 7).to_le_bytes()).collect();
+    bytes.extend_from_slice(&[b'x'; 1000]);
+    let mut encoded = encode(&bytes, true, 6);
+    *encoded.last_mut().unwrap() ^= 1;
+    // With more input after it and a long last match, some of these rooms end
+    // inside that match, in a call that also reads the trailer.
+    let size = encoded.len();
+    encoded.extend_from_slice(&[0; 32]);
+    let mut decoder = Inflater::new(true);
+    let mut waited = false;
+    for room in (1..=300).chain([4096, 65535]) {
+        decoder.reset(true);
+        let mut output = vec![0; bytes.len()];
+        let error = loop {
+            let (from, to) = (decoder.total_in() as usize, decoder.total_out() as usize);
+            let end = output.len().min(to + room);
+            match decoder.decompress(&encoded[from..], &mut output[to..end]) {
+                Ok(done) => assert!(!done),
+                Err(error) => break error,
+            }
+            if decoder.total_in() as usize == size {
+                waited |= (decoder.total_out() as usize) < bytes.len();
+                assert!(
+                    decoder.can_read_without_input() || decoder.total_out() as usize == bytes.len()
+                );
+            }
+        };
+        assert_eq!(error, Error::ChecksumMismatch);
+        assert_eq!(decoder.total_in(), size as u64);
+        assert_eq!(decoder.total_out(), bytes.len() as u64, "room {room}");
+        assert!(output == bytes, "room {room}");
+    }
+    assert!(waited, "no call decoded the trailer ahead of its output");
+}
+
 #[derive(Default)]
 struct Stream {
     data: Vec<u8>,
