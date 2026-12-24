@@ -47,12 +47,12 @@ struct Effort {
 impl Effort {
     fn new(level: u8) -> Self {
         let (dear, cheap, depth, cover) = match level {
-            6 => ([3, 0], [5, 0], 0, 8),
-            7 => ([3, 0], [5, 0], 4, 16),
-            8 => ([5, 3], [6, 4], 4, 16),
+            7 => ([3, 0], [5, 0], 0, 8),
+            8 => ([3, 0], [5, 0], 4, 16),
+            9 => ([5, 3], [6, 4], 4, 16),
             _ => ([4, 3], [6, 4], 8, 32),
         };
-        let (apart, max_marks) = if level == 9 { (512, 132) } else { (1_024, 68) };
+        let (apart, max_marks) = if level == 10 { (512, 132) } else { (1_024, 68) };
         Self {
             dear,
             cheap,
@@ -75,7 +75,7 @@ pub(crate) fn deflate(
     let effort = Effort::new(level);
     let (long, size) = Links::new(n, 0);
     let mut chains = [long, Links::new(n, size).0];
-    let chains = &mut chains[..if level < 8 { 1 } else { 2 }];
+    let chains = &mut chains[..if level < 9 { 1 } else { 2 }];
     let need = size * chains.len();
     let reuse = scratch.links.len() >= need;
     let links = sized(&mut scratch.links, need);
@@ -217,14 +217,14 @@ pub(crate) fn deflate(
                     cover: effort.cover,
                 };
                 match level {
-                    6 | 7 => search.run::<8, 1>(
+                    7 | 8 => search.run::<8, 1>(
                         len,
                         [long_row],
                         leads.first_chunk_mut().unwrap(),
                         table,
                         steps,
                     ),
-                    8 => search.run::<8, 2>(
+                    9 => search.run::<8, 2>(
                         len,
                         [long_row, short_row],
                         leads.first_chunk_mut().unwrap(),
@@ -335,7 +335,7 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    /// One chain for levels 6/7; two for 8/9. Level 9 extends after four bytes, not eight.
+    /// One chain for levels 7/8; two for 9/10. Level 10 extends after four bytes, not eight.
     fn run<const LONG: usize, const CHAINS: usize>(
         &self,
         len: usize,

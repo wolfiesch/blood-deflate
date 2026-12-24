@@ -9,6 +9,6 @@ fuzz_target!(|input: &[u8]| {
     };
     let (a, b) = program.split_at(program.len() * *split as usize / 256);
     let mut encoder = blood_deflate::Deflater::new();
-    check(&mut encoder, &expand(a, 1 << 19), levels % 10);
-    check(&mut encoder, &expand(b, 1 << 19), levels / 10 % 10);
+    check(&mut encoder, &expand(a, 1 << 19), levels % 11);
+    check(&mut encoder, &expand(b, 1 << 19), levels / 11 % 11);
 });

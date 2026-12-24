@@ -1,4 +1,4 @@
-//! Compact `u16` hash chains for levels 4 to 9.
+//! Compact `u16` hash chains for levels 4 to 10.
 
 use crate::common::{extend_match, hash_factor, load_u64, LINK_PART};
 

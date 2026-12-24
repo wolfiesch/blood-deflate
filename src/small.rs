@@ -1,4 +1,4 @@
-//! Inputs of at most 1,024 bytes, the same at every level from 1 to 9.
+//! Inputs of at most 1,024 bytes, the same at every level from 1 to 10.
 
 use crate::common::{
     distance_index, extend_match, hash_factor, pack_match, BitWriter, LEN_SYM, MAX_MATCH,

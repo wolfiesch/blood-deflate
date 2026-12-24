@@ -2,7 +2,7 @@
 
 Raw DEFLATE and zlib compression and decompression in safe Rust.
 
-This crate ports the encoder and adapts the decoder from the [Blood](https://github.com/anomalyco/blood) standard library. Blood's encoder builds on [libdeflate](https://github.com/ebiggers/libdeflate) and [Zstandard](https://github.com/facebook/zstd). The one-shot encoder targets byte-for-byte agreement with Blood v0.0.22 at levels 0 to 9.
+This crate ports the encoder and adapts the decoder from the [Blood](https://github.com/anomalyco/blood) standard library. Blood's encoder builds on [libdeflate](https://github.com/ebiggers/libdeflate) and [Zstandard](https://github.com/facebook/zstd). Every setting of Blood v0.0.22 is available here with byte-for-byte the same one-shot output, under different level numbers.
 
 Start with level 6. If you compress thousands of independent small records, benchmark those records separately. A 4 KiB stream has far less history to draw on than a whole file.
 
@@ -27,15 +27,16 @@ assert_eq!(decoded, original);
 
 Use `deflate` and `Inflater::new(false)` for raw DEFLATE, as used inside ZIP. Use `zlib` and `Inflater::new(true)` for the wrapped format used inside PNG and PDF. For many independent inputs, reuse a `Deflater` and an output `Vec<u8>`. Both `Deflater::deflate` and `Deflater::zlib` append a complete stream, so clear the buffer between records if you want one stream at a time.
 
-Level numbers are specific to each encoder. In particular, Blood's level 2 can be faster than level 1 at the cost of larger output.
+Levels go from 0 to 10. They are numbered so that a level aims to be faster and smaller than the same level of other encoders. Blood's own numbers differ: its levels 0 to 9 are 0, 2, 1, 3, 4, 6, 7, 8, 9 and 10 here, and level 5 is new.
 
 | Level | Good for |
 |---|---|
 | 0 | Storing without compression |
 | 1, 2 | Speed |
-| 3 | Fast with a better ratio |
+| 3 to 5 | Fast with a better ratio |
 | 6 | A good default |
-| 9 | Favoring size over speed |
+| 7 to 9 | Favoring size over speed |
+| 10 | The smallest output |
 
 ## Streaming
 
@@ -94,7 +95,7 @@ To repeat the tables, run `BENCH_ONLY='blood-deflate,libdeflate (C),sirocco' bas
 ## Correctness
 
 - `#![forbid(unsafe_code)]` applies to the library. Its one dependency, `simd-adler32`, uses unsafe code for the zlib checksum.
-- Checksums of Blood's own output are checked in, and `cargo test` compares every level with them.
+- Checksums of Blood's own output are checked in, and `cargo test` compares them with the matching level here. Level 5 has no Blood counterpart, so it is checked by decoding.
 - Two one-shot targets ran for 20 minutes each on the initial port, about 11.9 million executions in total. After correcting the harness's output bound, no encoder failures were found. The harness checks both libdeflate and miniz_oxide decoding and compares reused and fresh encoders.
 - A separate two-minute campaign ran 45,953 streaming cases, varying flushes, levels, buffer sizes and malformed decoder input. No failures were found. The retained streaming corpus was replayed after the short-input changes.
 - At `c1c0769572`, the raw one-shot encoder matched Blood v0.0.22 byte for byte on 7,809 cases at every level from 0 through 9. That includes 7,409 retained corpus entries and 400 generated cases up to 4 MiB. This checks individual stream lengths as well as bytes. It does not promise identical output for different flush boundaries.

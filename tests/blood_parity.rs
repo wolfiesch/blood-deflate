@@ -1,4 +1,5 @@
-//! Output must equal that of the Blood encoder this crate ports, byte for byte, and must decode.
+//! Every setting of the Blood encoder is a level here under another number. Its output must equal
+//! Blood's, byte for byte, and must decode.
 
 mod corpus;
 
@@ -146,7 +147,11 @@ const BLOOD: [(&str, [u32; 10]); 9] = [
     ),
 ];
 
-fn check(level: u8) {
+/// Our level for each of Blood's. Level 5 is ours alone.
+const OURS: [u8; 10] = [0, 2, 1, 3, 4, 6, 7, 8, 9, 10];
+
+fn check(blood: u8) {
+    let level = OURS[usize::from(blood)];
     let cases = corpus::all();
     // One encoder for the whole corpus: stale tables from another input must never show.
     let mut encoder = Deflater::new();
@@ -169,23 +174,23 @@ fn check(level: u8) {
         }
         assert_eq!(
             crc.sum(),
-            want[usize::from(level)],
-            "level {level}, {kind}: not Blood's bytes"
+            want[usize::from(blood)],
+            "level {level}, {kind}: not the bytes of Blood's level {blood}"
         );
     }
 }
 
 macro_rules! levels {
-    ($($name:ident $level:literal)*) => {
+    ($($name:ident $blood:literal)*) => {
         $(#[test]
         fn $name() {
-            check($level);
+            check($blood);
         })*
     };
 }
 levels! {
-    level_0 0 level_1 1 level_2 2 level_3 3 level_4 4
-    level_5 5 level_6 6 level_7 7 level_8 8 level_9 9
+    blood_0 0 blood_1 1 blood_2 2 blood_3 3 blood_4 4
+    blood_5 5 blood_6 6 blood_7 7 blood_8 8 blood_9 9
 }
 
 #[test]
@@ -194,11 +199,11 @@ fn zlib_wraps_the_same_stream() {
         .into_iter()
         .find(|(name, _)| name == "sheet-50000")
         .unwrap();
-    for level in [0, 1, 3, 6, 9, 200] {
+    for level in [0, 1, 3, 5, 6, 10, 200] {
         let stream = blood_deflate::zlib(&data, level);
         assert_eq!(
             stream[2..stream.len() - 4],
-            blood_deflate::deflate(&data, level.min(9))
+            blood_deflate::deflate(&data, level.min(10))
         );
         let mut decoded = Vec::new();
         flate2::read::ZlibDecoder::new(&stream[..])

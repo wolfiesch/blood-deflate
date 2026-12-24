@@ -17,38 +17,38 @@ pub(crate) fn deflate(
     level: u8,
     scratch: &mut Scratch,
 ) {
-    let fast = level == 1;
+    let denser = level == 2;
     match data.len() {
-        ..=2_048 => encode::<2_048, false>(w, out, data, fast, scratch),
-        2_049..=8_192 => encode::<8_192, false>(w, out, data, fast, scratch),
-        _ if !fast => encode::<32_768, false>(w, out, data, fast, scratch),
-        8_193..=WINDOW => encode::<16_384, false>(w, out, data, fast, scratch),
-        32_769..=65_536 => encode::<32_768, true>(w, out, data, fast, scratch),
-        _ => encode::<TAGGED, true>(w, out, data, fast, scratch),
+        ..=2_048 => encode::<2_048, false>(w, out, data, denser, scratch),
+        2_049..=8_192 => encode::<8_192, false>(w, out, data, denser, scratch),
+        _ if !denser => encode::<32_768, false>(w, out, data, denser, scratch),
+        8_193..=WINDOW => encode::<16_384, false>(w, out, data, denser, scratch),
+        32_769..=65_536 => encode::<32_768, true>(w, out, data, denser, scratch),
+        _ => encode::<TAGGED, true>(w, out, data, denser, scratch),
     }
 }
 
-/// The wide level-1 tables skip the previous-byte insert after a match. Level 2 also
+/// The wide level-2 tables skip the previous-byte insert after a match. Level 1 also
 /// uses 32,768 slots, but retains the insert and a shorter literal tail.
 fn encode<const N: usize, const WIDE: bool>(
     w: &mut BitWriter,
     out: &mut Vec<u8>,
     data: &[u8],
-    fast: bool,
+    denser: bool,
     scratch: &mut Scratch,
 ) {
     let (stretches, apart, marks, sparse_limit) = if N == TAGGED {
         (60, 4_096, 24, 126)
     } else if WIDE {
         (29, usize::MAX, 1, 116)
-    } else if fast {
+    } else if denser {
         (20, usize::MAX, 1, 121)
     } else {
         (61, 8_192, 16, 121)
     };
     let cap = data.len().min(stretches * ENC_STRETCH) + 2 * ENC_STRETCH;
     let need = cap + marks * SYM_STRIDE;
-    let (table, slab) = if fast && N >= 16_384 {
+    let (table, slab) = if denser && N >= 16_384 {
         let reuse = scratch.slab.len() >= N + need;
         let (table, slab) = sized(&mut scratch.slab, N + need).split_at_mut(N);
         if reuse {

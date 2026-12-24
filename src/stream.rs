@@ -48,12 +48,12 @@ pub struct Encoder {
 }
 
 impl Encoder {
-    /// Select raw DEFLATE (`false`) or zlib (`true`) and a level from 0 to 9.
+    /// Select raw DEFLATE (`false`) or zlib (`true`) and a level from 0 to 10.
     pub fn new(zlib: bool, level: u8) -> Self {
         Self {
             deflater: Deflater::new(),
             zlib,
-            level: level.min(9),
+            level: level.min(10),
             started: false,
             last: Flush::None,
             adler: Adler32::new(),
@@ -78,7 +78,7 @@ impl Encoder {
 
     /// Change the level for input not yet encoded, including buffered input.
     pub fn set_level(&mut self, level: u8) {
-        self.level = level.min(9);
+        self.level = level.min(10);
     }
 
     /// Whether encoded bytes can be drained without any more input.

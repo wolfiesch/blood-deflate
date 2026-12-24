@@ -1,7 +1,8 @@
 //! Raw DEFLATE (RFC 1951) and zlib (RFC 1950) compression and decompression in safe Rust.
 //!
 //! This is a port of the encoder in the [Blood](https://github.com/anomalyco/blood) standard
-//! library, v0.0.22. The one-shot functions target byte-identical output at every level.
+//! library, v0.0.22, with its own level numbers: each level aims to beat other encoders' level of
+//! the same number on both speed and size. Level 10 is the smallest output.
 //!
 //! ```
 //! let data = b"to be, or not to be, that is the question".repeat(100);
@@ -54,8 +55,8 @@ impl Deflater {
         Self::default()
     }
 
-    /// Appends a raw DEFLATE stream. Level 0 stores, 1 and 2 favor speed, 9 favors size.
-    /// Levels above 9 act as 9.
+    /// Appends a raw DEFLATE stream. Level 0 stores, 1 and 2 favor speed, 10 favors size.
+    /// Levels above 10 act as 10.
     pub fn deflate(&mut self, input: &[u8], level: u8, out: &mut Vec<u8>) {
         let mut w = BitWriter::default();
         self.blocks(&mut w, input, level, out);
@@ -74,10 +75,11 @@ impl Deflater {
             out.reserve(n / 2 + 64);
             match (n, level) {
                 (..=1_024, _) => small::small(w, out, input, &mut self.scratch),
+                // Blood's level 2 is its fastest, so it comes first here.
                 (_, 1 | 2) => fast::deflate(w, out, input, level, &mut self.scratch),
                 (_, 3) => two::deflate(w, out, input, &mut self.scratch),
-                (_, 4 | 5) => lazy::deflate(w, out, input, level, &mut self.scratch),
-                _ => plan::deflate(w, out, input, level.min(9), &mut self.scratch),
+                (_, 4..=6) => lazy::deflate(w, out, input, level, &mut self.scratch),
+                _ => plan::deflate(w, out, input, level.min(10), &mut self.scratch),
             }
         }
     }
@@ -122,7 +124,7 @@ pub fn zlib(input: &[u8], level: u8) -> Vec<u8> {
 pub(crate) struct Scratch {
     /// Bytes before the current chunk available for matches, never for emission.
     pub(crate) prefix: usize,
-    /// Hash chains, levels 4 to 9.
+    /// Hash chains, levels 4 to 10.
     pub(crate) links: Vec<u16>,
     /// Tokens, histogram snapshots and the fast levels' hash tables.
     pub(crate) slab: Vec<u32>,

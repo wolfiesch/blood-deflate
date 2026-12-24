@@ -1,4 +1,4 @@
-//! Levels 4 and 5: two hash chains, lazy matches.
+//! Levels 4 to 6: two hash chains, lazy matches.
 
 use crate::common::{
     extend_to_limit, load_u64, match8, BitWriter, ENC_STRETCH, ENC_TAIL, MAX_MATCH, SYM_STRIDE,
@@ -15,10 +15,10 @@ pub(crate) fn deflate(
     level: u8,
     scratch: &mut Scratch,
 ) {
-    let (base_depth, apart, marks) = if level == 4 {
-        (1, 2_048, 36)
-    } else {
-        (3, 1_024, 68)
+    let (base_depth, apart, marks) = match level {
+        4 => (1, 2_048, 36),
+        5 => (2, 1_024, 68),
+        _ => (3, 1_024, 68),
     };
     let n = data.len();
     let size = n.min(2 * WINDOW);

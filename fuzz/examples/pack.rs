@@ -1,5 +1,5 @@
-//! pack OUT_DIR CORPUS_DIR... : writes `cases.pk`, and what this crate makes of it at each level,
-//! for `parity/run.sh` to compare with Blood.
+//! pack OUT_DIR CORPUS_DIR... : writes `cases.pk`, and what this crate makes of it at the level
+//! matching each of Blood's, for `parity/run.sh` to compare with Blood.
 use blood_deflate_fuzz::expand;
 
 fn main() {
@@ -36,7 +36,7 @@ fn main() {
     std::fs::write(format!("{}/cases.pk", args[1]), &pack).unwrap();
     println!("{} cases, {} bytes", cases.len(), cases.iter().map(Vec::len).sum::<usize>());
     std::thread::scope(|s| {
-        for level in 0..=9 {
+        for (blood, level) in [0, 2, 1, 3, 4, 6, 7, 8, 9, 10].into_iter().enumerate() {
             let (cases, dir) = (&cases, &args[1]);
             s.spawn(move || {
                 let mut encoder = blood_deflate::Deflater::new();
@@ -46,8 +46,8 @@ fn main() {
                     encoder.deflate(case, level, &mut out);
                     sizes += &format!("{}\n", out.len() - before);
                 }
-                std::fs::write(format!("{dir}/rust.{level}"), out).unwrap();
-                std::fs::write(format!("{dir}/rust.{level}.sizes"), sizes).unwrap();
+                std::fs::write(format!("{dir}/rust.{blood}"), out).unwrap();
+                std::fs::write(format!("{dir}/rust.{blood}.sizes"), sizes).unwrap();
             });
         }
     });

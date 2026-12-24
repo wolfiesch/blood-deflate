@@ -17,11 +17,11 @@ fuzz_target!(|input: &[u8]| {
     let data = expand(program, 1 << 19);
     let mid = data.len() * usize::from(*split) / 256;
     let flush = [Flush::None, Flush::Partial, Flush::Sync, Flush::Full][usize::from(*b >> 6)];
-    let mut encoder = Encoder::new(wrap, a % 10);
+    let mut encoder = Encoder::new(wrap, a % 11);
     let mut wire = Vec::new();
     for (mut part, mode, level) in [
-        (&data[..mid], flush, a % 10),
-        (&data[mid..], Flush::Finish, b % 10),
+        (&data[..mid], flush, a % 11),
+        (&data[mid..], Flush::Finish, b % 11),
     ] {
         encoder.set_level(level);
         loop {

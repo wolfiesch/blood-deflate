@@ -31,7 +31,7 @@ fn first_finish_matches_one_shot_even_with_one_byte_output() {
     let input = b"abcabcdabcdef012345".repeat(16000);
     for wrap in [false, true] {
         let mut e = Encoder::new(wrap, 0);
-        for level in 0..=9 {
+        for level in 0..=10 {
             e.reset();
             e.set_level(level);
             for bytes in [&input[..], &[], b"a", b"abc", b"abcd"] {
@@ -60,7 +60,7 @@ fn first_finish_matches_one_shot_even_with_one_byte_output() {
 #[test]
 fn decoder_can_read_each_flush_and_restart_after_full() {
     for wrap in [false, true] {
-        for level in 0..=9 {
+        for level in 0..=10 {
             let mut encoder = Encoder::new(wrap, level);
             let mut decoder = Decompress::new(wrap);
             let mut wire = Vec::new();
@@ -102,7 +102,7 @@ fn decoder_can_read_each_flush_and_restart_after_full() {
 #[test]
 fn partial_and_sync_reuse_history_but_full_forgets() {
     let bytes: Vec<_> = (0..=255).collect();
-    for level in 1..=9 {
+    for level in 1..=10 {
         for mode in [Flush::Partial, Flush::Sync, Flush::Full] {
             let mut encoder = Encoder::new(false, level);
             let mut wire = Vec::new();
@@ -137,7 +137,7 @@ fn matches_across_unaligned_and_automatic_boundaries() {
             state as u8
         })
         .collect();
-    for level in 1..=9 {
+    for level in 1..=10 {
         for n in [4095, 4096, 4097, 32767, 32768, 32769, CHUNK] {
             let mut encoder = Encoder::new(true, level);
             let mut wire = Vec::new();
@@ -161,7 +161,7 @@ fn chunked_stream_level_change_and_reset_with_pending_output() {
         .map(|i| (i.wrapping_mul(312357953) >> 19) as u8)
         .collect();
     for wrap in [false, true] {
-        for level in 0..=9 {
+        for level in 0..=10 {
             let mut e = Encoder::new(wrap, level);
             let p = e.compress(&input[..5000], &mut [0; 1], Flush::Finish);
             assert!(!p.done && e.has_pending_output());
