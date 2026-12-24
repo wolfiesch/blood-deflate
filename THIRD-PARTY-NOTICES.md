@@ -36,7 +36,8 @@ SOFTWARE.
 
 ## libdeflate
 
-The lazy match search in `src/lazy.rs`, after `deflate_compress.c`.
+The lazy match search in `src/lazy.rs`, after `deflate_compress.c`. The decoder tables and
+inner loop in `src/inflate/`, after `deflate_decompress.c`.
 Source: <https://github.com/ebiggers/libdeflate>
 
 ```text

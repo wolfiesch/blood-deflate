@@ -1,214 +1,357 @@
-// Adapted from Blood std/compress/deflate/inflate/{compact,tables}.blood.
-// Copyright (c) 2026 Anomaly. MIT, see THIRD-PARTY-NOTICES.md.
+// Code validation adapted from Blood std/compress/deflate/inflate/{compact,tables}.blood,
+// Copyright (c) 2026 Anomaly. Table layout and construction follow libdeflate's
+// deflate_decompress.c, Copyright 2016 Eric Biggers. Both MIT, see THIRD-PARTY-NOTICES.md.
 use super::Error;
+use alloc::boxed::Box;
 
 pub(crate) const CL_ORDER: [usize; 19] = [
     16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
 ];
-pub(crate) const LENGTH_BASE: [usize; 29] = [
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
-    163, 195, 227, 258,
-];
-pub(crate) const LENGTH_EXTRA: [u8; 29] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
-];
-pub(crate) const DIST_BASE: [usize; 30] = [
-    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
-    2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
-];
-pub(crate) const DIST_EXTRA: [u8; 30] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
-    13,
-];
 
-pub(crate) enum Alphabet {
-    Precode,
-    Literals,
-    Distances,
+// An entry packs everything needed once its code is known:
+//   bits 0..8    bits to consume: code plus extra bits
+//   bits 8..12   code width, or index width for a subtable pointer
+//   bits 16..31  literal byte, base value or subtable start
+// Subtable entries hold the whole code width, so nothing is consumed at a pointer.
+pub(crate) const LITERAL: u32 = 1 << 31;
+/// End of block, a subtable pointer or, with neither flag below, an invalid code.
+pub(crate) const SPECIAL: u32 = 1 << 15;
+const SUBTABLE: u32 = 1 << 14;
+pub(crate) const END: u32 = 1 << 13;
+
+const fn entry(base: u32, extra: u32) -> u32 {
+    base << 16 | extra
 }
 
-// The root holds (symbol << 4) | width. Longer codes are ranked by their
-// position in the left-aligned canonical 15-bit space, as in compact_find.
-pub(crate) struct Tree<const ROOT: usize, const SYMBOLS: usize> {
-    root: [u16; ROOT],
-    mask: usize,
-    used: [u16; 16],
-    first: [u16; 16],
-    sorted: [u16; SYMBOLS],
-}
+const LITERALS: [u32; 288] = {
+    let base = [
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+        131, 163, 195, 227,
+    ];
+    let mut all = [SPECIAL; 288];
+    let mut i = 0;
+    while i < 256 {
+        all[i] = LITERAL | entry(i as u32, 0);
+        i += 1;
+    }
+    all[256] = SPECIAL | END;
+    i = 0;
+    while i < base.len() {
+        let extra = if i < 8 { 0 } else { i as u32 / 4 - 1 };
+        all[257 + i] = entry(base[i], extra);
+        i += 1;
+    }
+    all[285] = entry(258, 0);
+    all
+};
 
-impl<const ROOT: usize, const SYMBOLS: usize> Tree<ROOT, SYMBOLS> {
-    const EMPTY: Self = Self {
-        root: [0; ROOT],
-        mask: 0,
-        used: [0; 16],
-        first: [0; 16],
-        sorted: [0; SYMBOLS],
-    };
+const DISTANCES: [u32; 32] = {
+    let mut all = [SPECIAL; 32];
+    let mut base = 1;
+    let mut i = 0;
+    while i < 30 {
+        let extra = if i < 4 { 0 } else { i as u32 / 2 - 1 };
+        all[i] = entry(base, extra);
+        base += 1 << extra;
+        i += 1;
+    }
+    all
+};
+
+// Symbols 0 to 15 are widths; 16 to 18 repeat 3 or 11 times plus extra bits.
+const PRECODE: [u32; 19] = {
+    let mut all = [0; 19];
+    let mut i = 0;
+    while i < 16 {
+        all[i] = entry(i as u32, 0);
+        i += 1;
+    }
+    all[16] = entry(16, 2);
+    all[17] = entry(17, 3);
+    all[18] = entry(18, 7);
+    all
+};
+
+/// `SIZE` is a power of two no smaller than the most entries any valid code
+/// needs with this `ROOT`, so masking an index is enough to stay in bounds.
+/// zlib's `enough` gives 2342 for 288 symbols at 11 bits, 402 for 32 at 8.
+pub(crate) struct Table<const ROOT: u32, const SIZE: usize>([u32; SIZE]);
+
+pub(crate) type LitTable = Table<11, 4096>;
+pub(crate) type DistTable = Table<8, 512>;
+
+impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
+    /// The entry for the next `ROOT` bits, which may be a subtable pointer.
+    #[inline(always)]
+    pub(crate) fn root(&self, word: u64) -> u32 {
+        self.0[word as usize & ((1 << ROOT) - 1)]
+    }
+
+    /// Follow a subtable pointer. Other entries are returned unchanged.
+    #[inline(always)]
+    pub(crate) fn resolve(&self, entry: u32, word: u64) -> u32 {
+        if entry & SUBTABLE == 0 {
+            return entry;
+        }
+        let low = (word >> ROOT) as usize & ((1 << (entry >> 8 & 15)) - 1);
+        self.0[((entry >> 16) as usize + low) & (SIZE - 1)]
+    }
 
     // All widths come from 3- or 4-bit codes, or the RFC fixed tables.
-    pub(crate) const fn build(&mut self, lengths: &[u8], alphabet: Alphabet) -> Result<(), Error> {
-        let mut counts = [0u16; 16];
-        let mut i = 0;
-        while i < lengths.len() {
-            counts[lengths[i] as usize] += 1;
-            i += 1;
+    // `partial` admits a single one-bit code and `empty` no code at all.
+    fn build(
+        &mut self,
+        widths: &[u8],
+        symbols: &[u32],
+        partial: bool,
+        empty: bool,
+    ) -> Result<(), Error> {
+        let mut counts = [0usize; 16];
+        for &width in widths {
+            counts[width as usize] += 1;
         }
-        let mut next = [0u16; 16];
-        let mut offset = [0u16; 16];
-        let mut space = 0u32;
-        let mut symbols = 0;
-        let mut width = 1;
-        let mut size = 1;
-        while width <= 15 {
-            next[width] = (space >> (15 - width)) as u16;
-            offset[width] = symbols;
-            self.first[width] = symbols;
-            symbols += counts[width];
-            space += (counts[width] as u32) << (15 - width);
-            if space > 32768 {
+        let mut offset = [0usize; 16];
+        let mut space = 0;
+        let mut used = 0;
+        for width in 1..16 {
+            offset[width] = used;
+            used += counts[width];
+            space += counts[width] << (15 - width);
+        }
+        let mut sorted = [0u16; 288];
+        for (symbol, &width) in widths.iter().enumerate() {
+            if width != 0 {
+                let at = &mut offset[width as usize];
+                sorted[*at] = symbol as u16;
+                *at += 1;
+            }
+        }
+        let table = &mut self.0[..];
+        let root = 1 << ROOT;
+        let packed = |symbol: u16, width: usize| symbols[symbol as usize] + (width as u32 * 0x101);
+        if space != 1 << 15 {
+            if !(used == 1 && counts[1] == 1 && partial || used == 0 && empty) {
                 return Err(Error::Malformed);
             }
-            self.used[width] = space as u16;
-            if counts[width] != 0 {
-                size = 1 << width;
+            table[..root].fill(SPECIAL);
+            if used == 1 {
+                let only = packed(sorted[0], 1);
+                table[..root].iter_mut().step_by(2).for_each(|e| *e = only);
             }
+            return Ok(());
+        }
+
+        // Visit codes in order, held bit-reversed as they appear in the stream.
+        // The filled part doubles whenever the width grows, so each root entry
+        // is written once per symbol and then replicated in bulk.
+        let mut sorted = &sorted[..used];
+        let mut code = 0usize;
+        let mut width = 0;
+        let mut filled = 1;
+        while width < ROOT as usize {
+            table.copy_within(..filled, filled);
             width += 1;
-        }
-        // Only the distance alphabet may be empty. The precode must be
-        // complete; the other alphabets may also be a single one-bit code.
-        if !(space == 32768
-            || (symbols == 1 && counts[1] == 1 && !matches!(alphabet, Alphabet::Precode))
-            || (symbols == 0 && matches!(alphabet, Alphabet::Distances)))
-        {
-            return Err(Error::Malformed);
-        }
-        if size > ROOT {
-            size = ROOT;
-        }
-        self.mask = size - 1;
-        i = 0;
-        while i < size {
-            self.root[i] = 0;
-            i += 1;
-        }
-        let mut sym = 0;
-        while sym < lengths.len() {
-            let w = lengths[sym] as usize;
-            if w != 0 {
-                if (1 << w) <= size {
-                    let mut at = (next[w].reverse_bits() >> (16 - w)) as usize;
-                    next[w] += 1;
-                    while at < size {
-                        self.root[at] = ((sym << 4) | w) as u16;
-                        at += 1 << w;
-                    }
-                } else {
-                    self.sorted[offset[w] as usize] = sym as u16;
-                    offset[w] += 1;
-                }
+            filled *= 2;
+            let (now, later) = sorted.split_at(counts[width]);
+            sorted = later;
+            for &symbol in now {
+                table[code] = packed(symbol, width);
+                code = following(code, filled);
             }
-            sym += 1;
+        }
+        // Wider codes share a subtable per root prefix, sized to hold them all.
+        let mut end = root;
+        let mut start = 0;
+        let mut prefix = usize::MAX;
+        while width < 15 {
+            width += 1;
+            let (now, later) = sorted.split_at(counts[width]);
+            sorted = later;
+            for (i, &symbol) in now.iter().enumerate() {
+                if code & (root - 1) != prefix {
+                    prefix = code & (root - 1);
+                    start = end;
+                    let mut index = width - ROOT as usize;
+                    let mut left = now.len() - i;
+                    while left < 1 << index {
+                        index += 1;
+                        left = left * 2 + counts[ROOT as usize + index];
+                    }
+                    end = start + (1 << index);
+                    table[prefix] = SPECIAL | SUBTABLE | (start as u32) << 16 | (index as u32) << 8;
+                }
+                let step = 1 << (width - ROOT as usize);
+                let packed = packed(symbol, width);
+                table[start + (code >> ROOT)..end]
+                    .iter_mut()
+                    .step_by(step)
+                    .for_each(|e| *e = packed);
+                code = following(code, 1 << width);
+            }
         }
         Ok(())
     }
+}
 
-    #[inline]
-    fn lookup(&self, bits: u16) -> Result<u16, Error> {
-        let entry = self.root[bits as usize & self.mask];
-        if entry != 0 {
-            return Ok(entry);
-        }
-        let code = bits.reverse_bits() >> 1;
-        if code >= self.used[15] {
-            return Err(Error::Malformed);
-        }
-        let mut w = ROOT.ilog2() as usize + 1;
-        while code >= self.used[w] {
-            w += 1;
-        }
-        let rank = (code - self.used[w - 1]) >> (15 - w);
-        let sym = self.sorted[(self.first[w] + rank) as usize];
-        Ok((sym << 4) | w as u16)
+/// Add one to a bit-reversed code of width log2(`size`), wrapping to zero.
+#[inline(always)]
+fn following(code: usize, size: usize) -> usize {
+    let clear = code ^ (size - 1);
+    if clear == 0 {
+        return 0;
     }
+    let bit = 1 << clear.ilog2();
+    code & (bit - 1) | bit
 }
 
 pub(crate) struct Tables {
-    pub(crate) lit: Tree<512, 288>,
-    pub(crate) dist: Tree<64, 32>,
+    pub(crate) lit: LitTable,
+    /// Holds the precode while a dynamic header is read.
+    pub(crate) dist: DistTable,
 }
 
 impl Tables {
-    pub(crate) const EMPTY: Self = Self {
-        lit: Tree::EMPTY,
-        dist: Tree::EMPTY,
-    };
+    pub(crate) fn new() -> Box<Self> {
+        Box::new(Self {
+            lit: Table([0; 4096]),
+            dist: Table([0; 512]),
+        })
+    }
+
+    pub(crate) fn precode(&mut self, widths: &[u8]) -> Result<(), Error> {
+        self.dist.build(widths, &PRECODE, false, false)
+    }
+
+    pub(crate) fn codes(&mut self, lit: &[u8], dist: &[u8]) -> Result<(), Error> {
+        self.lit.build(lit, &LITERALS, true, false)?;
+        self.dist.build(dist, &DISTANCES, true, true)
+    }
 }
 
+/// Tables for the fixed codes. Each fits the index, so there are no subtables.
 pub(crate) static FIXED: Tables = {
-    let mut tables = Tables::EMPTY;
-    let mut lengths = [0; 288];
+    let mut lit = [0; 4096];
     let mut i = 0;
-    while i < lengths.len() {
-        lengths[i] = match i {
-            0..=143 => 8,
-            144..=255 => 9,
-            256..=279 => 7,
-            _ => 8,
+    while i < 1 << 11 {
+        // Codes are sent from the top bit down. Compare the first nine bits.
+        let code = (i as u32).reverse_bits() >> 23;
+        let (symbol, width) = if code < 24 << 2 {
+            (256 + (code >> 2), 7)
+        } else if code < 192 << 1 {
+            ((code >> 1) - 48, 8)
+        } else if code < 200 << 1 {
+            (280 + (code >> 1) - 192, 8)
+        } else {
+            (144 + code - 400, 9)
         };
+        lit[i] = LITERALS[symbol as usize] + width * 0x101;
         i += 1;
     }
-    assert!(tables.lit.build(&lengths, Alphabet::Literals).is_ok());
-    assert!(tables.dist.build(&[5; 32], Alphabet::Distances).is_ok());
-    tables
+    let mut dist = [0; 512];
+    let mut i = 0;
+    while i < 1 << 8 {
+        dist[i] = DISTANCES[((i as u32).reverse_bits() >> 27) as usize] + 5 * 0x101;
+        i += 1;
+    }
+    Tables {
+        lit: Table(lit),
+        dist: Table(dist),
+    }
 };
 
-#[derive(Default)]
+/// Bits fetched but not yet decoded. `word` may also hold bits above `count`;
+/// they always equal the bytes still at the front of the input, so refilling
+/// over them changes nothing.
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Bits {
-    word: u64,
-    count: u8,
+    pub(crate) word: u64,
+    pub(crate) count: u8,
 }
 
 impl Bits {
-    fn push(&mut self, input: &mut &[u8]) -> Option<()> {
-        let (&byte, rest) = input.split_first()?;
-        *input = rest;
-        self.word |= (byte as u64) << self.count;
-        self.count += 8;
-        Some(())
-    }
-
-    fn consume(&mut self, width: u8) {
-        self.word >>= width;
-        self.count -= width;
-    }
-
-    pub(crate) fn read(&mut self, input: &mut &[u8], width: u8) -> Option<u32> {
-        while self.count < width {
-            self.push(input)?;
+    /// Hold at least 56 bits, or everything left in the input.
+    #[inline(always)]
+    pub(crate) fn fill(&mut self, input: &mut &[u8]) {
+        if input.len() >= 8 {
+            let next = input[..8].try_into().expect("length is 8");
+            self.word |= u64::from_le_bytes(next) << self.count;
+            // At most 63 are held, so this skips 0 to 7 bytes.
+            *input = &input[((63 ^ self.count) as usize / 8) & 7..];
+            self.count |= 56;
+        } else {
+            self.fill_slowly(input);
         }
-        let value = self.word & ((1u64 << width) - 1);
+    }
+
+    #[cold]
+    fn fill_slowly(&mut self, input: &mut &[u8]) {
+        while self.count < 56 {
+            let Some((&byte, rest)) = input.split_first() else {
+                return;
+            };
+            *input = rest;
+            self.word |= u64::from(byte) << self.count;
+            self.count += 8;
+        }
+    }
+
+    /// Drop the bits an entry covers.
+    #[inline(always)]
+    pub(crate) fn consume(&mut self, entry: u32) {
+        // The low byte is below 64, so the shift ignores the rest of the entry.
+        self.word = self.word.wrapping_shr(entry);
+        self.count = self.count.wrapping_sub(entry as u8);
+    }
+
+    /// Base plus extra bits of a length, distance or precode entry, then drop them.
+    #[inline(always)]
+    pub(crate) fn value(&mut self, entry: u32) -> usize {
+        let field = self.word & ((1 << (entry & 0x3f)) - 1);
+        self.consume(entry);
+        (entry >> 16) as usize + (field >> (entry >> 8 & 15)) as usize
+    }
+
+    pub(crate) fn read(&mut self, input: &mut &[u8], width: u32) -> Option<u32> {
+        if u32::from(self.count) < width {
+            self.fill(input);
+            if u32::from(self.count) < width {
+                return None;
+            }
+        }
+        let value = self.word & ((1 << width) - 1);
         self.consume(width);
         Some(value as u32)
     }
 
-    // Zero-pad for lookup, but never fetch beyond the byte containing the
-    // symbol. In particular EOB may be shorter than the root table width.
-    pub(crate) fn symbol<const R: usize, const S: usize>(
+    /// The next entry, not consumed, once its code and extra bits are all held.
+    /// Missing bits read as zero. That finds the right entry or one too wide,
+    /// because no code is a prefix of another.
+    pub(crate) fn entry<const ROOT: u32, const SIZE: usize>(
         &mut self,
         input: &mut &[u8],
-        tree: &Tree<R, S>,
-    ) -> Result<Option<u16>, Error> {
-        loop {
-            let entry = tree.lookup(self.word as u16)?;
-            let width = (entry & 15) as u8;
-            if width <= self.count {
-                self.consume(width);
-                return Ok(Some(entry >> 4));
-            }
-            if self.push(input).is_none() {
-                return Ok(None);
+        table: &Table<ROOT, SIZE>,
+    ) -> Option<u32> {
+        let mut entry = table.resolve(table.root(self.word), self.word);
+        if self.count < entry as u8 {
+            self.fill(input);
+            entry = table.resolve(table.root(self.word), self.word);
+            if self.count < entry as u8 {
+                return None;
             }
         }
+        Some(entry)
+    }
+
+    /// Discard the padding before a byte boundary.
+    pub(crate) fn align(&mut self) {
+        self.consume(u32::from(self.count % 8));
+    }
+
+    /// Release whole unread bytes, at most `fetched`, and return how many.
+    pub(crate) fn unread(&mut self, fetched: usize) -> usize {
+        let bytes = (self.count as usize / 8).min(fetched);
+        self.count -= bytes as u8 * 8;
+        self.word &= (1 << self.count) - 1;
+        bytes
     }
 }
