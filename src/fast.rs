@@ -48,6 +48,8 @@ fn encode<const N: usize, const WIDE: bool>(
     } else {
         (61, 8_192, 16, 121)
     };
+    // Longer keys are a little faster on repetitive input but miss too many short matches.
+    let longest = if scratch.blood { 7 } else { 5 };
     let mut klen = u32::from(scratch.learned(5));
     let cap = data.len().min(stretches * ENC_STRETCH) + 2 * ENC_STRETCH;
     let need = cap + marks * SYM_STRIDE;
@@ -80,7 +82,7 @@ fn encode<const N: usize, const WIDE: bool>(
     let mut sparse = false;
     while at < end {
         if at - since >= WINDOW {
-            let next = key_length(N == TAGGED, klen, tokens * 256 / (at - since));
+            let next = key_length(N == TAGGED, klen, tokens * 256 / (at - since)).min(longest);
             if next != klen {
                 klen = next;
                 key = hash_factor(klen);

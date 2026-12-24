@@ -39,7 +39,7 @@ impl<const N: usize> Table<'_, N> {
 }
 
 /// Change key lengths only when the recent token rate clears the threshold by an eighth.
-fn next_class(class: usize, rate: usize) -> usize {
+fn next_class(class: usize, rate: usize, last: usize) -> usize {
     let thresholds = [110, 70, 33];
     if class > 0 {
         let high = thresholds[class - 1];
@@ -47,7 +47,7 @@ fn next_class(class: usize, rate: usize) -> usize {
             return class - 1;
         }
     }
-    if class < 3 {
+    if class < last {
         let low = thresholds[class];
         if rate < low - (low >> 3) {
             return class + 1;
@@ -64,6 +64,8 @@ fn encode<const N: usize>(
 ) {
     const MARKS: usize = 36;
     let n = data.len();
+    // Keys of five bytes and up miss too many short matches on repetitive input.
+    let last_class = if scratch.blood { 3 } else { 1 };
     let mut class = usize::from(scratch.learned(1));
     let cap = n.min(61 * ENC_STRETCH) + 2 * ENC_STRETCH;
     let slab = sized(&mut scratch.slab, N * 2 + cap + MARKS * SYM_STRIDE);
@@ -95,7 +97,7 @@ fn encode<const N: usize>(
     let (mut at, mut since, mut tokens) = (start, start, 0);
     while n - at > ENC_TAIL {
         if at - since >= WINDOW {
-            let new_class = next_class(class, tokens * 256 / (at - since));
+            let new_class = next_class(class, tokens * 256 / (at - since), last_class);
             if new_class != class {
                 class = new_class;
                 (short.factor, long.factor) = factors(class);
