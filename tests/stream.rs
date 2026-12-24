@@ -156,6 +156,47 @@ fn matches_across_unaligned_and_automatic_boundaries() {
 }
 
 #[test]
+fn long_slices_continue_earlier_input_and_each_other() {
+    // Runs, text-like repeats and noise, so key settings change between chunks.
+    let mut state = 7u32;
+    let input: Vec<u8> = (0..5_600_000usize)
+        .map(|i| {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            match i >> 18 & 3 {
+                0 => 7,
+                1 => (i % 977 / 7) as u8,
+                2 => (state >> 24) as u8,
+                _ => b"etaoin shrdlu"[(state >> 24) as usize % 13],
+            }
+        })
+        .collect();
+    for level in 0..=10 {
+        // The output buffer holds everything, or fills up between chunks.
+        for width in [6_000_000, 40_000] {
+            let mut encoder = Encoder::new(true, level);
+            let mut wire = Vec::new();
+            let mut at = 0;
+            for (n, mode) in [
+                (100, Flush::None),
+                (3_000_000, Flush::None),
+                (600_000, Flush::Sync),
+                (10, Flush::Partial),
+                (524_288, Flush::None),
+                (900_000, Flush::Full),
+                (33_000, Flush::None),
+                (input.len() - 5_057_398, Flush::Finish),
+            ] {
+                push(&mut encoder, &input[at..at + n], mode, width, &mut wire);
+                at += n;
+            }
+            assert_eq!(at, input.len());
+            let back = miniz_oxide::inflate::decompress_to_vec_zlib(&wire).unwrap();
+            assert!(back == input, "level {level}, width {width}");
+        }
+    }
+}
+
+#[test]
 fn chunked_stream_level_change_and_reset_with_pending_output() {
     let input: Vec<_> = (0..820000u32)
         .map(|i| (i.wrapping_mul(312357953) >> 19) as u8)

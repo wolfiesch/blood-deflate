@@ -130,6 +130,8 @@ pub fn zlib(input: &[u8], level: u8) -> Vec<u8> {
 pub(crate) struct Scratch {
     /// Bytes before the current chunk available for matches, never for emission.
     pub(crate) prefix: usize,
+    /// The hash key setting levels 1 to 3 had adapted to when the previous chunk ended.
+    pub(crate) learned: Option<u8>,
     /// Hash chains, levels 4 to 10.
     pub(crate) links: Vec<u16>,
     /// Tokens, histogram snapshots and the fast levels' hash tables.
@@ -143,6 +145,13 @@ pub(crate) struct Scratch {
     /// Planner copy of the input near its ends. Bytes outside `window_dirty` hold the sentinel.
     pub(crate) window: Vec<u8>,
     pub(crate) window_dirty: Range<usize>,
+}
+
+impl Scratch {
+    /// Where adapting starts: `first`, or in a later chunk of a stream, where the last one ended.
+    pub(crate) fn learned(&self, first: u8) -> u8 {
+        self.learned.filter(|_| self.prefix > 0).unwrap_or(first)
+    }
 }
 
 /// The first `need` entries of `buffer`, replaced by a zeroed buffer if it is too short.

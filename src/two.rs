@@ -64,6 +64,7 @@ fn encode<const N: usize>(
 ) {
     const MARKS: usize = 36;
     let n = data.len();
+    let mut class = usize::from(scratch.learned(1));
     let cap = n.min(61 * ENC_STRETCH) + 2 * ENC_STRETCH;
     let slab = sized(&mut scratch.slab, N * 2 + cap + MARKS * SYM_STRIDE);
     let (short, slab) = slab.split_leading_mut::<N>().unwrap();
@@ -73,14 +74,18 @@ fn encode<const N: usize>(
     slab[cap..cap + SYM_STRIDE].fill(0);
     let start = scratch.prefix;
     let mut ts = TokStream::new(start, 0, cap, cap, 2_048, MARKS);
-    let mut class = 1;
+    let factors = |class: usize| {
+        let key = 3 + class as u32;
+        (hash_factor(key), hash_factor((2 * key - 1).min(8)))
+    };
+    let (short_factor, long_factor) = factors(class);
     let mut short = Table {
         slots: short,
-        factor: hash_factor(4),
+        factor: short_factor,
     };
     let mut long = Table {
         slots: long,
-        factor: hash_factor(7),
+        factor: long_factor,
     };
     for pos in 0..start {
         let word = load_u64(data, pos);
@@ -93,9 +98,7 @@ fn encode<const N: usize>(
             let new_class = next_class(class, tokens * 256 / (at - since));
             if new_class != class {
                 class = new_class;
-                let key = 3 + class as u32;
-                short.factor = hash_factor(key);
-                long.factor = hash_factor((2 * key - 1).min(8));
+                (short.factor, long.factor) = factors(class);
                 for pos in at - WINDOW..at {
                     let word = load_u64(data, pos);
                     short.note(word, pos);
@@ -121,6 +124,7 @@ fn encode<const N: usize>(
     ts.reserve(slab, w, out, data, at, n - at);
     ts.literals(slab, &data[at..]);
     ts.finish(slab, w, out, data);
+    scratch.learned = Some(class as u8);
 }
 
 fn stretch<const N: usize>(

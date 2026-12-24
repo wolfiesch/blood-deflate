@@ -3,7 +3,10 @@ use alloc::vec::Vec;
 use crate::{common::BitWriter, huff, Deflater};
 use simd_adler32::Adler32;
 
+/// Most new input to buffer.
 const CHUNK: usize = 512 * 1024;
+/// Most input to encode at once from the caller's slice. Its output is buffered.
+const DIRECT: usize = 2 * 1024 * 1024;
 
 /// What to do after the last byte of the supplied input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,8 +35,10 @@ pub struct Progress {
     pub done: bool,
 }
 
-/// A streaming encoder. Each 512 KiB chunk and non-final flush retains the
-/// most recent 32 KiB for matches, except for [`Flush::Full`].
+/// A streaming encoder. It buffers up to 512 KiB of new input, and encodes longer
+/// slices in place, up to 2 MiB at a time. Each chunk and non-final flush retains
+/// the most recent 32 KiB for matches, except for [`Flush::Full`]. Chunk sizes, and
+/// so the exact output, depend on how the input and output are split into calls.
 /// Supplying everything in the first `Finish` call uses the one-shot parser
 /// on the entire slice, so pending output in that case can scale with the input.
 pub struct Encoder {
@@ -81,6 +86,7 @@ impl Encoder {
     /// Change the level for input not yet encoded, including buffered input.
     pub fn set_level(&mut self, level: u8) {
         self.level = level.min(10);
+        self.deflater.scratch.learned = None;
     }
 
     /// Whether encoded bytes can be drained without any more input.
@@ -123,25 +129,34 @@ impl Encoder {
                 self.started = true;
             }
             let prefix = self.deflater.scratch.prefix;
+            // The history is the last `prefix` bytes consumed. Once this call has consumed that
+            // many, a long input can be encoded where it is, without copying it.
+            let from = p.consumed;
+            let direct = self.staged.len() == prefix
+                && from >= prefix
+                && (rest.len() >= CHUNK || flush != Flush::None);
             let take = if direct_finish {
                 rest.len()
+            } else if direct {
+                rest.len().min(DIRECT)
             } else {
                 rest.len().min(CHUNK - (self.staged.len() - prefix))
             };
-            let part = &rest[..take];
             p.consumed += take;
             self.last = if take == rest.len() {
                 flush
             } else {
                 Flush::None
             };
-            if self.staged.is_empty() && (take == CHUNK || self.last != Flush::None) {
-                self.encode(part);
-                let keep = self.keep(part.len());
-                self.staged.extend_from_slice(&part[part.len() - keep..]);
+            if direct {
+                let bytes = &input[from - prefix..p.consumed];
+                self.encode(bytes);
+                let keep = self.keep(bytes.len());
+                self.staged.clear();
+                self.staged.extend_from_slice(&bytes[bytes.len() - keep..]);
                 self.deflater.scratch.prefix = keep;
             } else {
-                self.staged.extend_from_slice(part);
+                self.staged.extend_from_slice(&rest[..take]);
                 if self.staged.len() == prefix + CHUNK || self.last != Flush::None {
                     let mut staged = core::mem::take(&mut self.staged);
                     self.encode(&staged);

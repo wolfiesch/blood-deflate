@@ -48,6 +48,7 @@ fn encode<const N: usize, const WIDE: bool>(
     } else {
         (61, 8_192, 16, 121)
     };
+    let mut klen = u32::from(scratch.learned(5));
     let cap = data.len().min(stretches * ENC_STRETCH) + 2 * ENC_STRETCH;
     let need = cap + marks * SYM_STRIDE;
     let (table, slab) = if denser && N >= 16_384 {
@@ -70,7 +71,6 @@ fn encode<const N: usize, const WIDE: bool>(
     let start = scratch.prefix;
     let mut ts = TokStream::new(start, 0, cap, cap, apart, marks);
     let end = data.len() - if WIDE { ENC_TAIL_32 } else { ENC_TAIL };
-    let mut klen = 5;
     let mut key = hash_factor(klen);
     for pos in 0..start {
         note(table, load_u64(data, pos), key, pos);
@@ -117,6 +117,7 @@ fn encode<const N: usize, const WIDE: bool>(
     ts.reserve(slab, w, out, data, at, data.len() - at);
     ts.literals(slab, &data[at..]);
     ts.finish(slab, w, out, data);
+    scratch.learned = Some(klen as u8);
 }
 
 /// Tokens per 256 input bytes over the last window. Different thresholds for
