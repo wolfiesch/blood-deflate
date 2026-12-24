@@ -95,7 +95,7 @@ AMD Ryzen 9 9950X3D, pinned to one core of a machine that was busy with other wo
 - On whole files at levels 1, 2, 3, 5 and 6, blood-deflate's output was 0.9 to 3.3% larger than libdeflate's. libdeflate took 1.4 to 2.2 times as long. Its levels 10 and 12 were the smallest measured.
 - On 4 KiB pieces at levels 1 and 3, blood-deflate was about 1.3 times as fast as sirocco, with output 1.3 to 1.8% larger. At level 9 sirocco was 1.3 to 1.4 times as fast, with output 2% larger.
 - On x86, building your program with `RUSTFLAGS="-C target-cpu=x86-64-v3"` made levels 5 to 10 5 to 9% faster on this Ryzen, with identical output. Levels 1 to 3 did not change. The program then needs a CPU with AVX2 and BMI2, such as Intel Haswell or later.
-- These are warm runs at commit `522458b`. The slowest round took up to 15% longer than the fastest, so treat close results as ties.
+- These are warm runs at commit `522458b`. In the tables, the slowest round took up to 15% longer than the fastest, so treat close results as ties. The `x86-64-v3` run was noisier, up to 47%, and its figures compare best rounds.
 
 [bench/results.tsv](https://github.com/wolfiesch/blood-deflate/blob/main/bench/results.tsv) has every level measured, including the `x86-64-v3` build.
 
