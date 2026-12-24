@@ -614,6 +614,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
     // 56 are held. Refilling keeps it valid: it only adds bits above them. So
     // look up first and refill after, which keeps the refill off the critical
     // path wherever enough bits are sure to be left.
+    let mut run = history::Run::default();
     span.next = loop {
         if rest.len() < 16 || at > end || TAIL && limit - at < room {
             break Ok(State::Codes);
@@ -700,7 +701,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
         } else if TAIL && out.len() - at < LONGEST + SLACK {
             copy_exactly(out, at, distance, length);
         } else {
-            copy_roomy(out, at, distance, length);
+            copy_roomy(out, &mut run, at, distance, length);
         }
         // After the copy, so that fewer values need a register across it.
         bits.fill(&mut rest);

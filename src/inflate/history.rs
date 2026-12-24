@@ -79,10 +79,10 @@ pub(crate) fn copy_past(past: &[u8], out: &mut [u8], at: usize, distance: usize,
 /// Copy a match whose source starts inside `out`, which must hold `SLACK` bytes
 /// after the longest match: copy in chunks and let the last run past the end.
 #[inline(always)]
-pub(crate) fn copy_roomy(out: &mut [u8], at: usize, distance: usize, length: usize) {
+pub(crate) fn copy_roomy(out: &mut [u8], run: &mut Run, at: usize, distance: usize, length: usize) {
     let span = &mut out[at - distance..at + LONGEST + SLACK];
     if distance < 8 {
-        return repeat(span, distance, length);
+        return repeat(span, run, at, distance, length);
     }
     // One step of 40 covers most matches, whatever their distance, which avoids
     // branches that are hard to predict.
@@ -103,13 +103,21 @@ pub(crate) fn copy_roomy(out: &mut [u8], at: usize, distance: usize, length: usi
     }
 }
 
-// Expand the period to 16 bytes, then step by whole periods. Out of line
-// because it needs the registers that hold the main loop's state.
+/// The last run, for one that continues it.
+#[derive(Default)]
+pub(crate) struct Run {
+    end: usize,
+    byte: u8,
+}
+
 #[inline(never)]
-fn repeat(span: &mut [u8], distance: usize, length: usize) {
+fn repeat(span: &mut [u8], run: &mut Run, at: usize, distance: usize, length: usize) {
     if distance == 1 {
-        let byte = span[0];
-        return span[1..=length.min(LONGEST)].fill(byte);
+        if run.end != at {
+            run.byte = span[0];
+        }
+        run.end = at + length;
+        return span[1..=length.min(LONGEST)].fill(run.byte);
     }
     let start = u64::from_le_bytes(span[..8].try_into().expect("length is 8"));
     let period = start & ((1 << (distance * 8)) - 1);
