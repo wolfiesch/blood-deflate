@@ -107,8 +107,12 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
         empty: bool,
     ) -> Result<(), Error> {
         let mut counts = [0usize; 16];
-        for &width in widths {
-            counts[width as usize] += 1;
+        // Small blocks leave most symbols unused, in long stretches.
+        let unused = |widths: &[u8]| widths == [0; 8];
+        for widths in widths.chunks(8).filter(|widths| !unused(widths)) {
+            for &width in widths {
+                counts[width as usize & 15] += 1;
+            }
         }
         let mut offset = [0usize; 16];
         let mut space = 0;
@@ -119,11 +123,16 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
             space += counts[width] << (15 - width);
         }
         let mut sorted = [0u16; 288];
-        for (symbol, &width) in widths.iter().enumerate() {
-            if width != 0 {
-                let at = &mut offset[width as usize];
-                sorted[*at] = symbol as u16;
-                *at += 1;
+        for (i, widths) in widths.chunks(8).enumerate() {
+            if unused(widths) {
+                continue;
+            }
+            for (j, &width) in widths.iter().enumerate() {
+                if width != 0 {
+                    let at = &mut offset[width as usize & 15];
+                    sorted[*at] = (i * 8 + j) as u16;
+                    *at += 1;
+                }
             }
         }
         let table = &mut self.0[..];
@@ -149,7 +158,10 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
         let mut width = 0;
         let mut filled = 1;
         while width < ROOT as usize {
-            table.copy_within(..filled, filled);
+            // Nothing to copy before the first code.
+            if sorted.len() < used {
+                table.copy_within(..filled, filled);
+            }
             width += 1;
             filled *= 2;
             let (now, later) = sorted.split_at(counts[width]);
