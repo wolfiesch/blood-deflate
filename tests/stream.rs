@@ -127,7 +127,9 @@ fn partial_and_sync_reuse_history_but_full_forgets() {
 #[test]
 fn matches_across_unaligned_and_automatic_boundaries() {
     let mut state = 1234567u32;
-    let random: Vec<_> = (0..262144)
+    // One automatic chunk, so the tail must match across its boundary.
+    const CHUNK: usize = 512 * 1024;
+    let random: Vec<_> = (0..CHUNK)
         .map(|_| {
             state ^= state << 13;
             state ^= state >> 17;
@@ -136,14 +138,10 @@ fn matches_across_unaligned_and_automatic_boundaries() {
         })
         .collect();
     for level in 1..=9 {
-        for n in [4095, 4096, 4097, 32767, 32768, 32769, 262144] {
+        for n in [4095, 4096, 4097, 32767, 32768, 32769, CHUNK] {
             let mut encoder = Encoder::new(true, level);
             let mut wire = Vec::new();
-            let mode = if n == 262144 {
-                Flush::None
-            } else {
-                Flush::Sync
-            };
+            let mode = if n == CHUNK { Flush::None } else { Flush::Sync };
             push(&mut encoder, &random[..n], mode, 29, &mut wire);
             let before = wire.len();
             let offset = n.saturating_sub(32768);

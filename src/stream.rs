@@ -1,7 +1,7 @@
 use crate::{common::BitWriter, huff, Deflater};
 use simd_adler32::Adler32;
 
-const CHUNK: usize = 256 * 1024;
+const CHUNK: usize = 512 * 1024;
 
 /// What to do after the last byte of the supplied input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +30,7 @@ pub struct Progress {
     pub done: bool,
 }
 
-/// A streaming encoder. Each 256 KiB chunk and non-final flush retains the
+/// A streaming encoder. Each 512 KiB chunk and non-final flush retains the
 /// most recent 32 KiB for matches, except for [`Flush::Full`].
 /// Supplying everything in the first `Finish` call uses the one-shot parser
 /// on the entire slice, so pending output in that case can scale with the input.

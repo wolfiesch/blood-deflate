@@ -45,7 +45,7 @@ Level numbers are specific to each encoder. In particular, Blood's level 2 can b
 
 ## Limits
 
-- One-shot compression needs the whole input in memory. Streaming buffers up to 256 KiB of new input and keeps up to 32 KiB of history across chunks, `Partial` and `Sync`. `Full` clears that history. A single initial `Finish` uses the one-shot parser and may buffer the entire compressed result.
+- One-shot compression needs the whole input in memory. Streaming buffers up to 512 KiB of new input and keeps up to 32 KiB of history across chunks, `Partial` and `Sync`. `Full` clears that history. A single initial `Finish` uses the one-shot parser and may buffer the entire compressed result.
 - Decompression is slow. On 24 ZIP files and 24 Rust packages, sirocco decoded about 3 to 6 times faster and miniz_oxide about 1.4 to 2 times faster. If you mostly decompress, use another crate.
 - Results depend on the data. On screenshot and chart PNGs at level 6, sirocco was faster with slightly larger output. On photo PNGs, blood-deflate was faster and slightly smaller.
 - There is no gzip wrapper or preset dictionary support. This crate is independent of `flate2`. The decompression and PNG results above used an experimental `flate2` adapter that is not included, on a Ryzen 9 9950X3D and an M4 Pro.
