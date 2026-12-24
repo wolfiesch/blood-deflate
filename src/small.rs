@@ -1,0 +1,136 @@
+//! Inputs of at most 1,024 bytes, the same at every level from 1 to 9.
+
+use crate::common::{
+    distance_index, extend_match, hash_factor, pack_match, BitWriter, LEN_SYM, MAX_MATCH,
+};
+use crate::huff::{emit_block_choice, BlockPlan, FIXED_LITERALS};
+
+/// Fewer than four bytes: one fixed-Huffman block of literals.
+pub(crate) fn tiny(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
+    w.put(out, 3, 3);
+    for &b in input {
+        let code = u64::from(FIXED_LITERALS[usize::from(b)]);
+        w.put(out, code >> 4, code & 15);
+    }
+    w.put(out, 0, 7);
+}
+
+pub(crate) fn small(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
+    if input.len() <= 256 {
+        encode::<256>(w, out, input);
+    } else {
+        encode::<1_024>(w, out, input);
+    }
+}
+
+struct Chains<const N: usize> {
+    head: [u16; N],
+    prev: [u16; N],
+}
+
+impl<const N: usize> Chains<N> {
+    #[inline]
+    fn insert(&mut self, input: &[u8], at: usize) {
+        let &[a, b, c] = input[at..].first_chunk().unwrap();
+        let word = u64::from(u32::from_le_bytes([a, b, c, 0]));
+        let hash = word.wrapping_mul(hash_factor(3)) >> (64 - N.trailing_zeros());
+        let slot = &mut self.head[hash as usize & (N - 1)];
+        self.prev[at] = *slot;
+        *slot = at as u16;
+    }
+
+    fn find(&self, input: &[u8], at: usize, limit: usize) -> (usize, usize) {
+        let max = (input.len() - at).min(MAX_MATCH);
+        let mut best = 2;
+        let mut dist = 0;
+        let mut link = self.prev[at];
+        for _ in 0..limit {
+            if link == u16::MAX {
+                break;
+            }
+            let from = usize::from(link);
+            if input[from + best] == input[at + best] && input[from..from + 3] == input[at..at + 3]
+            {
+                let len = extend_match(input, at, from, 3, max);
+                if len > best {
+                    best = len;
+                    dist = at - from;
+                    if best == max {
+                        break;
+                    }
+                }
+            }
+            link = self.prev[from];
+        }
+        (best, dist)
+    }
+}
+
+fn encode<const N: usize>(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
+    let mut chains = Chains {
+        head: [u16::MAX; N],
+        prev: [u16::MAX; N],
+    };
+    let mut tokens = [0; N];
+    let mut lit = [0; 286];
+    let mut dist = [0; 30];
+    lit[256] = 1;
+    let mut count = 0;
+    let mut at = 0;
+    let end = input.len() - 2;
+    while at < end {
+        chains.insert(input, at);
+        let (mut len, mut distance) = chains.find(input, at, 24);
+        if len < 3 {
+            let b = input[at];
+            lit[usize::from(b)] += 1;
+            tokens[count] = u32::from(b);
+            count += 1;
+            at += 1;
+            continue;
+        }
+
+        // The lookahead position stays linked even when we keep the first match.
+        let mut next = at + 1;
+        if next < end && len < 64 {
+            chains.insert(input, next);
+            let (more, nearer) = chains.find(input, next, 8);
+            next += 1;
+            if more > len + 1 || (more == len + 1 && nearer < distance) {
+                let b = input[at];
+                lit[usize::from(b)] += 1;
+                tokens[count] = u32::from(b);
+                count += 1;
+                at += 1;
+                len = more;
+                distance = nearer;
+            }
+        }
+        at += len;
+        for pos in next..end.min(at) {
+            chains.insert(input, pos);
+        }
+        let symbol = distance_index(distance);
+        lit[257 + usize::from(LEN_SYM[len])] += 1;
+        dist[symbol] += 1;
+        tokens[count] = pack_match(len, symbol, distance);
+        count += 1;
+    }
+    for &b in &input[at..] {
+        lit[usize::from(b)] += 1;
+        tokens[count] = u32::from(b);
+        count += 1;
+    }
+    emit_block_choice(
+        w,
+        out,
+        input,
+        0,
+        input.len(),
+        true,
+        &tokens[..count],
+        &lit,
+        &dist,
+        &mut BlockPlan::new(),
+    );
+}

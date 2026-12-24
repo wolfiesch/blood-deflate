@@ -1,0 +1,45 @@
+namespace bps
+
+priv fn go() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let a = std.os.args()
+    let d = std.sys.Fs.read(a[0])?
+    let lv: u8 = std.num.parse_u64(a[1])?.to_u8()
+    let iters: u64 = std.num.parse_u64(a[2])?
+    let reuse: bool = a[3] == "reuse"
+    let n: u64 = std.bytes.load_u64_le(d, 0)
+    let out = Vec.with_capacity<u8>(40000000)
+    let sizes = Vec.with_capacity<u64>(n)
+    let sc = std.compress.deflate.CompressScratch.new()
+    for it in 0..iters {
+        out.clear()
+        sizes.clear()
+        let at: u64 = 8 + n * 8
+        let t0: u64 = std.perf.now_ns()
+        for i in 0..n {
+            let len: u64 = std.bytes.load_u64_le(d, 8 + i * 8)
+            let before: u64 = out.len()
+            if reuse {
+                let _ = std.compress.deflate.deflate_level_with_scratch_into(d[at..at + len], lv, mut sc, mut out)
+            } else {
+                std.compress.deflate.deflate_level_into(d[at..at + len], lv, mut out)
+            }
+            sizes.push(out.len() - before)
+            at += len
+        }
+        let ns: u64 = std.perf.now_ns() - t0
+        std.sys.Stdio.write_out("$ns\n")?
+    }
+    let meta: str = ""
+    for i in 0..n { meta = "$meta${sizes[i]}\n" }
+    std.sys.Fs.write(a[4], out)?
+    std.sys.Fs.write("${a[4]}.sizes", std.bytes.of_str(meta))?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { go()? } catch {
+            _ => { return 1 }
+        }
+    }
+    0
+}

@@ -1,0 +1,7 @@
+target/
+fuzz/corpus/
+fuzz/artifacts/
+*.pk
+*.bin
+bench/data/
+/Cargo.lock

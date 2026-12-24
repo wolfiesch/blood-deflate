@@ -1,0 +1,17 @@
+[package]
+name = "blood-deflate"
+version = "0.1.0"
+description = "Fast one-shot DEFLATE and zlib compression in safe Rust. A byte-identical port of the encoder in Blood's standard library."
+edition = "2021"
+rust-version = "1.88"
+license = "MIT AND BSD-3-Clause"
+repository = "https://github.com/wolfiesch/blood-deflate"
+keywords = ["deflate", "zlib", "compression", "encoder", "safe"]
+categories = ["compression"]
+include = ["src", "tests", "LICENSE", "THIRD-PARTY-NOTICES.md", "README.md"]
+
+[dependencies]
+simd-adler32 = "0.3"
+
+[dev-dependencies]
+flate2 = "1"

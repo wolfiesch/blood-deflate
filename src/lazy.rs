@@ -1,0 +1,191 @@
+//! Levels 4 and 5: two hash chains, lazy matches.
+
+use crate::common::{
+    extend_to_limit, load_u64, match8, BitWriter, ENC_STRETCH, ENC_TAIL, MAX_MATCH, SYM_STRIDE,
+    WINDOW,
+};
+use crate::links::{links_depth, Links};
+use crate::tokens::{Counts, TokStream};
+use crate::{sized, Scratch};
+
+pub(crate) fn deflate(
+    w: &mut BitWriter,
+    out: &mut Vec<u8>,
+    data: &[u8],
+    level: u8,
+    scratch: &mut Scratch,
+) {
+    let (base_depth, apart, marks) = if level == 4 {
+        (1, 2_048, 36)
+    } else {
+        (3, 1_024, 68)
+    };
+    let n = data.len();
+    let size = n.min(2 * WINDOW);
+    let (mut long, long_len) = Links::new(size, 0);
+    let (mut short, short_len) = Links::new(size, long_len);
+    let need = long_len + short_len;
+    let reused = scratch.links.len() >= need;
+    let links = sized(&mut scratch.links, need);
+    if reused {
+        links.fill(0);
+    }
+    let cap = n.min(61 * ENC_STRETCH) + 2 * ENC_STRETCH;
+    let slab = sized(&mut scratch.slab, cap + marks * SYM_STRIDE);
+    slab[cap..cap + SYM_STRIDE].fill(0);
+    let mut ts = TokStream::new(0, cap, cap, apart, marks);
+    let mut counts = Counts::new(data);
+    ts.literal(slab, data[0]);
+    let mut at = 1;
+    let mut linked = 0;
+    let mut turn = 0usize;
+    let mut dear = true;
+    while n - at > ENC_TAIL {
+        let stop = (at + ENC_STRETCH).min(n - ENC_TAIL);
+        ts.reserve(slab, w, out, data, at, stop - at);
+        turn += 1;
+        if turn & 15 == 8 {
+            counts.learn(&ts.seen);
+            let now = counts.are_dear(dear);
+            if now != dear {
+                linked = at.saturating_sub(WINDOW);
+                dear = now;
+            }
+        }
+        let (least, key) = if dear { (3, 5) } else { (4, 7) };
+        let ahead = (stop + MAX_MATCH).min(n - 8);
+        long.add(links, data, linked, ahead, key);
+        short.add(links, data, linked, ahead, least);
+        linked = ahead;
+        let earlier = long.earlier(links);
+        let search = Search {
+            least: least as usize,
+            overlap: (key - 2) as usize,
+            depth: links_depth(earlier, long.mask, at, stop, base_depth),
+        };
+        let chains = [earlier, short.earlier(links)];
+        at = match long.mask + 1 {
+            4_096 => search.stretch::<4_096>(chains, data, at, stop, slab, &mut ts),
+            16_384 => search.stretch::<16_384>(chains, data, at, stop, slab, &mut ts),
+            32_768 => search.stretch::<32_768>(chains, data, at, stop, slab, &mut ts),
+            _ => search.stretch::<65_536>(chains, data, at, stop, slab, &mut ts),
+        };
+    }
+    ts.reserve(slab, w, out, data, at, n - at);
+    ts.literals(slab, &data[at..]);
+    ts.finish(slab, w, out, data);
+}
+
+/// Links wrap modulo the window. Equal positions stand for a full window, not distance zero.
+#[inline(always)]
+fn link_dist(from: usize, prev: usize, at: usize) -> usize {
+    let back = from.wrapping_sub(prev + 1) & (WINDOW - 1);
+    (back + 1).min(at)
+}
+
+#[derive(Clone, Copy)]
+struct Match {
+    len: usize,
+    dist: usize,
+}
+
+impl Match {
+    #[inline(always)]
+    fn beats(self, other: Self, skipped: usize) -> bool {
+        self.len >= other.len
+            && 4 * self.len + self.dist.leading_zeros() as usize
+                > 4 * other.len + other.dist.leading_zeros() as usize + 2 * skipped
+    }
+}
+
+struct Search {
+    least: usize,
+    overlap: usize,
+    depth: usize,
+}
+
+impl Search {
+    fn stretch<const N: usize>(
+        &self,
+        chains: [&[u16]; 2],
+        data: &[u8],
+        mut at: usize,
+        stop: usize,
+        slab: &mut [u32],
+        ts: &mut TokStream,
+    ) -> usize {
+        let [long, short] = chains.map(|chain| chain.first_chunk::<N>().unwrap());
+        let probe = |at: usize| {
+            let slot = at & (N - 1);
+            let near = link_dist(at, usize::from(short[slot]), at);
+            let far = link_dist(at, usize::from(long[slot]), at);
+            let nl = match8(data, at, at - near);
+            let fl = match8(data, at, at - far);
+            if fl > nl {
+                Match { len: fl, dist: far }
+            } else {
+                Match {
+                    len: nl,
+                    dist: near,
+                }
+            }
+        };
+        while at < stop {
+            let mut best = probe(at);
+            if best.len < self.least {
+                ts.literal(slab, data[at]);
+                at += 1;
+                continue;
+            }
+            while best.len < 8 && at + 1 < stop {
+                let next = probe(at + 1);
+                if !next.beats(best, 1) {
+                    break;
+                }
+                ts.literal(slab, data[at]);
+                at += 1;
+                best = next;
+            }
+            if best.len == 8 {
+                best.len = extend_to_limit(data, at, at - best.dist, 8);
+                // Walk links near the end of the match to find a longer occurrence
+                // that starts here or after skipping up to two initial literals.
+                let mut from = at + best.len - self.overlap;
+                let mut place = from;
+                let mut nearest = 0;
+                for _ in 0..self.depth {
+                    if best.len == MAX_MATCH || at + 2 >= stop {
+                        break;
+                    }
+                    place = usize::from(long[place & (N - 1)]);
+                    let dist = link_dist(from, place, at);
+                    if dist <= nearest {
+                        break;
+                    }
+                    nearest = dist;
+                    let diff = load_u64(data, at - dist) ^ load_u64(data, at);
+                    if diff >= 65_536 {
+                        continue;
+                    }
+                    let skip = usize::from(diff != 0) + usize::from(diff > 255);
+                    let start = at + skip;
+                    let len = extend_to_limit(data, start, start - dist, 8 - skip);
+                    let candidate = Match { len, dist };
+                    if candidate.beats(best, skip) {
+                        for &byte in &data[at..start] {
+                            ts.literal(slab, byte);
+                        }
+                        at = start;
+                        best = candidate;
+                        from = at + len - self.overlap;
+                        place = from;
+                        nearest = 0;
+                    }
+                }
+            }
+            ts.push_match(slab, best.dist, best.len);
+            at += best.len;
+        }
+        at
+    }
+}

@@ -1,0 +1,30 @@
+[package]
+name = "blood-deflate-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+blood-deflate = { path = ".." }
+libfuzzer-sys = "0.4"
+libdeflater = "1.27"
+miniz_oxide = "0.9"
+
+[[bin]]
+name = "bytes"
+path = "fuzz_targets/bytes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shapes"
+path = "fuzz_targets/shapes.rs"
+test = false
+doc = false
+bench = false
