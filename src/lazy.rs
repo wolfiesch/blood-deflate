@@ -44,7 +44,8 @@ pub(crate) fn deflate(
     }
     let mut linked = 0;
     let mut turn = 0usize;
-    let mut dear = true;
+    // Three-byte matches rarely pay in text, and small inputs end before the first check.
+    let mut dear = scratch.blood;
     while n - at > ENC_TAIL {
         let stop = (at + ENC_STRETCH).min(n - ENC_TAIL);
         ts.reserve(slab, w, out, data, at, stop - at);
