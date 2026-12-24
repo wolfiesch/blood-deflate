@@ -1,6 +1,9 @@
 //! Compact `u16` hash chains for levels 4 to 9.
 
-use crate::common::{hash_factor, load_u64, LINK_PART};
+use crate::common::{extend_match, hash_factor, load_u64, LINK_PART};
+
+/// Positions linked between checks for a run of one byte.
+const RUN_CHECK: usize = 64;
 
 /// Where one chain table lives inside the shared `u16` slab. Heads hold the low 16 bits of the
 /// latest position per hash. `earlier` holds the previous position for each place, with
@@ -81,13 +84,35 @@ fn add_rows<const HEADS: usize>(
         let place = from & mask;
         let row = &mut earlier[place..place + count];
         let bytes = &data[from..from + count + 7];
-        let mut position = from as u16;
-        for (link, word) in row.iter_mut().zip(bytes.windows(8)) {
-            let hash = load_u64(word, 0).wrapping_mul(factor) >> shift;
-            let head = &mut heads[hash as usize & (HEADS - 1)];
-            *link = *head;
-            *head = position;
-            position = position.wrapping_add(1);
+        let mut done = 0;
+        while done < count {
+            let mut position = (from + done) as u16;
+            let word = load_u64(bytes, done);
+            if word == word.rotate_left(8) {
+                // Every position in a run of one byte shares a hash, so each links to the
+                // one before it. Linking them one by one would wait on the same head.
+                let same = extend_match(bytes, done + 1, done, 7, bytes.len() - done - 1);
+                let run = same - 6;
+                let hash = word.wrapping_mul(factor) >> shift;
+                let head = &mut heads[hash as usize & (HEADS - 1)];
+                let (first, others) = row[done..done + run].split_first_mut().unwrap();
+                *first = *head;
+                for (link, back) in others.iter_mut().zip(0u16..) {
+                    *link = position.wrapping_add(back);
+                }
+                position = position.wrapping_add(run as u16);
+                *head = position.wrapping_sub(1);
+                done += run;
+            }
+            let stop = count.min(done + RUN_CHECK);
+            for (link, word) in row[done..stop].iter_mut().zip(bytes[done..].windows(8)) {
+                let hash = load_u64(word, 0).wrapping_mul(factor) >> shift;
+                let head = &mut heads[hash as usize & (HEADS - 1)];
+                *link = *head;
+                *head = position;
+                position = position.wrapping_add(1);
+            }
+            done = stop;
         }
         from += count;
     }

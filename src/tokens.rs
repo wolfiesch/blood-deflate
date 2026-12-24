@@ -252,11 +252,9 @@ fn cut_weigh(before: &[u32], after: &[u32]) -> u32 {
         let count = b.wrapping_sub(a);
         all = all.wrapping_add(count);
         top = top.max(count);
-        if count > 0 {
-            saved = saved
-                .wrapping_add(count.wrapping_mul(approx_log2(count)))
-                .wrapping_sub(CUT_SYMBOL);
-        }
+        saved = saved
+            .wrapping_add(count.wrapping_mul(approx_log2(count)))
+            .wrapping_sub(u32::from(count > 0) * CUT_SYMBOL);
     }
     let weigh = |count: u32| count.wrapping_mul(approx_log2(count));
     if top > (all >> 1) {
@@ -387,8 +385,13 @@ impl Counts {
     pub(crate) fn price(&self, table: &mut [u64; PLAN_TABLE]) {
         let near = approx_log2(self.sum(0..286));
         let far = approx_log2(self.sum(SYM_DIST..SYM_DIST + 30));
-        for (byte, entry) in table[..256].iter_mut().enumerate() {
-            *entry = symbol_price(near, self.lately[byte], 0) | byte as u64;
+        // Two passes: the first works on `u32`s alone, so it vectorizes.
+        let mut bits = [0u32; 256];
+        for (bits, &count) in bits.iter_mut().zip(&self.lately) {
+            *bits = symbol_bits(near, count);
+        }
+        for ((entry, bits), byte) in table[..256].iter_mut().zip(bits).zip(0u64..) {
+            *entry = u64::from(bits) << 32 | byte;
         }
         table[PLAN_LENGTHS - 2..=PLAN_LENGTHS + 2].fill(PLAN_NEVER);
         let lengths: [u64; 29] =
@@ -418,6 +421,10 @@ fn seed_matches(lately: &mut Histogram, weight: usize) {
 /// Cost of one symbol and its extra bits in the high half of a planner entry. The code length is
 /// clamped to 1..=13 bits; a count above the total's estimate wraps to the high clamp.
 fn symbol_price(all_log: u32, count: u32, extra: u8) -> u64 {
-    let bits = all_log.wrapping_sub(approx_log2(count)).clamp(256, 3_328);
-    (u64::from(bits) + (u64::from(extra) << 8)) << 32
+    (u64::from(symbol_bits(all_log, count)) + (u64::from(extra) << 8)) << 32
+}
+
+#[inline(always)]
+fn symbol_bits(all_log: u32, count: u32) -> u32 {
+    all_log.wrapping_sub(approx_log2(count)).clamp(256, 3_328)
 }

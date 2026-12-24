@@ -128,8 +128,10 @@ pub(crate) struct Scratch {
     pub(crate) slab: Vec<u32>,
     /// The hash table of levels 1 and 2 where it lives apart from the slab.
     pub(crate) entries: Vec<u32>,
-    /// Planner prices, costs and steps.
+    /// Planner prices and costs.
     pub(crate) table: Vec<u64>,
+    /// The token the planner chose at each position of a part.
+    pub(crate) steps: Vec<u32>,
     /// Planner copy of the input near its ends. Bytes outside `window_dirty` hold the sentinel.
     pub(crate) window: Vec<u8>,
     pub(crate) window_dirty: Range<usize>,

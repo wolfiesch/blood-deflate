@@ -126,11 +126,8 @@ pub(crate) const fn hash_factor(key: u32) -> u64 {
 /// Approximate `log2(x)` in 256ths of a bit, clamped to 24-bit counts.
 #[inline(always)]
 pub(crate) fn approx_log2(x: u32) -> u32 {
-    if x <= 1 {
-        return 0;
-    }
-    // Exact: every integer up to 2^24 has an f32.
-    let line = ((x.min(0x00ff_ffff) as f32).to_bits() >> 15) - (127 << 8);
+    // Exact: every integer up to 2^24 has an f32. Signed conversion vectorizes everywhere.
+    let line = ((x.clamp(1, 0x00ff_ffff) as i32 as f32).to_bits() >> 15) - (127 << 8);
     let part = line & 255;
     line + ((part * (256 - part) * 88) >> 16)
 }

@@ -22,16 +22,17 @@ pub(crate) const PLAN_DOWN: usize = PLAN_LENGTHS + 520;
 pub(crate) const PLAN_CLASSES: usize = PLAN_DOWN + 264;
 pub(crate) const PLAN_PRICES: usize = PLAN_CLASSES + 256;
 pub(crate) const PLAN_COSTS: usize = PLAN_PRICES + 2;
-pub(crate) const PLAN_STEPS: usize = PLAN_COSTS + LINK_PART + 520;
-pub(crate) const PLAN_TABLE: usize = PLAN_STEPS + LINK_PART + 520;
+pub(crate) const PLAN_TABLE: usize = PLAN_COSTS + LINK_PART + 520;
 pub(crate) const PLAN_NEVER: u64 = 1 << 60;
 const HIGH: u64 = 0xffff_ffff_0000_0000;
 const SENTINEL: u8 = 0xf7;
+/// Positions laid out at a time, a power of two.
+const LAY_OUT: usize = 64;
 
 type Window = [u8; PLAN_WINDOW];
 type Table = [u64; PLAN_TABLE];
 type Leads = [u32; 2 * LINK_PART];
-type Steps = [u64; LINK_PART];
+type Steps = [u32; LINK_PART];
 
 struct Effort {
     // Long and short hash widths in bytes, selected by the current literal price.
@@ -104,6 +105,9 @@ pub(crate) fn deflate(
     // reachable cost before use, so the rest needs no sentinel fill.
     let table = sized(&mut scratch.table, PLAN_TABLE)
         .first_chunk_mut::<PLAN_TABLE>()
+        .unwrap();
+    let steps = sized(&mut scratch.steps, LINK_PART)
+        .first_chunk_mut::<LINK_PART>()
         .unwrap();
     scratch.window.resize(PLAN_WINDOW, SENTINEL);
     let copy = scratch.window.first_chunk_mut::<PLAN_WINDOW>().unwrap();
@@ -201,9 +205,8 @@ pub(crate) fn deflate(
                 let leads = output.slab[cap..rows]
                     .as_chunks_mut::<{ 2 * LINK_PART }>()
                     .0;
-                for (chain, lead) in chains.iter().zip(&mut *leads) {
-                    lay_out(from, &row(chain)[..len], lead);
-                }
+                let long_row = row(&chains[0]);
+                let short_row = row(chains.last().unwrap());
                 counts.price(table);
                 let earlier = &long.earlier(links)[..=long.mask];
                 let search = Search {
@@ -214,13 +217,30 @@ pub(crate) fn deflate(
                     cover: effort.cover,
                 };
                 match level {
-                    6 | 7 => search.run::<8, 1>(len, leads.first_chunk().unwrap(), table),
-                    8 => search.run::<8, 2>(len, leads.first_chunk().unwrap(), table),
-                    _ => search.run::<4, 2>(len, leads.first_chunk().unwrap(), table),
+                    6 | 7 => search.run::<8, 1>(
+                        len,
+                        [long_row],
+                        leads.first_chunk_mut().unwrap(),
+                        table,
+                        steps,
+                    ),
+                    8 => search.run::<8, 2>(
+                        len,
+                        [long_row, short_row],
+                        leads.first_chunk_mut().unwrap(),
+                        table,
+                        steps,
+                    ),
+                    _ => search.run::<4, 2>(
+                        len,
+                        [long_row, short_row],
+                        leads.first_chunk_mut().unwrap(),
+                        table,
+                        steps,
+                    ),
                 }
             }
-            let steps = planned.then(|| table[PLAN_STEPS..].first_chunk::<LINK_PART>().unwrap());
-            at = output.part(from, at, end, steps, direct);
+            at = output.part(from, at, end, planned.then_some(&*steps), direct);
             incompressible = if planned { 0 } else { incompressible + 1 };
             from = end;
         }
@@ -293,13 +313,15 @@ fn has_matches(win: &Window, from: usize, row: &[u16; LINK_PART]) -> bool {
 
 /// Keep the two addresses needed for backward and forward comparison eight bytes apart.
 /// The exponent and top mantissa bit give the distance symbol without a table gather.
-fn lay_out(from: usize, row: &[u16], leads: &mut Leads) {
+fn lay_out(from: usize, span: Range<usize>, row: &[u16; LINK_PART], leads: &mut Leads) {
     let (places, tags) = leads.split_at_mut(LINK_PART);
-    for (i, ((place, tag), &prev)) in places.iter_mut().zip(tags).zip(row).enumerate() {
-        let back = previous_back(from + i, prev) as u32;
+    let first = span.start;
+    let leads = places[span.clone()].iter_mut().zip(&mut tags[span.clone()]);
+    for (i, ((place, tag), &prev)) in leads.zip(&row[span]).enumerate() {
+        let back = previous_back(from + first + i, prev) as u32;
         let bits = ((back * 2 + 1) as f32).to_bits();
         let class = (bits >> 22).max(256) - 255;
-        *place = (PLAN_HERE - 9 + i) as u32 - back;
+        *place = (PLAN_HERE - 9 + first + i) as u32 - back;
         *tag = (back << 9) | (class << 24);
     }
 }
@@ -317,67 +339,81 @@ impl Search<'_> {
     fn run<const LONG: usize, const CHAINS: usize>(
         &self,
         len: usize,
-        leads: &[Leads; CHAINS],
+        rows: [&[u16; LINK_PART]; CHAINS],
+        leads: &mut [Leads; CHAINS],
         table: &mut Table,
+        steps: &mut Steps,
     ) {
         table[PLAN_COSTS + len..=PLAN_COSTS + len + MAX_MATCH].fill(0);
         let mut held = 0u32;
         let (mut price, mut rest) = (0, 0);
         let mut cursor = len;
+        // Long matches skip most of a repetitive part, so lay out only what the search reaches.
+        let mut laid = len;
         while cursor > 0 {
-            let i = (cursor - 1) & (LINK_PART - 1);
-            let at = PLAN_HERE + i;
-            let bytes = load_u64(self.win, at);
-            let place = leads[0][i] as u16 as usize;
-            let ahead = if LONG == 4 {
-                (load_u32(self.win, place + 8) ^ bytes as u32).trailing_zeros()
-            } else {
-                (load_u64(self.win, place + 8) ^ bytes).trailing_zeros()
-            };
-            let behind = (load_u64(self.win, place) ^ load_u64(self.win, at - 8)).leading_zeros();
-            // Compare in bits, including partial bytes for tie-breaking. Moving back one
-            // byte shifts eight bits from the backward span to the forward span.
-            let found = (ahead << 20) | behind;
-            let own = priced(leads[0][LINK_PART + i], table);
-            held = if held & 0xffff8 != 0 {
-                held + ((8 << 20) - 8)
-            } else {
-                0
-            };
-            if held < found {
-                price = own;
-                held = found;
-            }
-            let mut ml = (held >> 23) as usize;
-            if ml == LONG {
-                let (back, ahead, behind) = self.longest(i, (price >> 9) as usize & 0x7fff, LONG);
-                let ahead = ahead & 511;
-                let behind = behind.min(i);
-                let tag = (back << 9) | ((back_dist_index(back) + 1) << 24);
-                price = priced(tag as u32, table);
-                if behind > self.cover || ahead + behind > MAX_MATCH {
-                    cursor = (i - behind) & (LINK_PART - 1);
-                    cover(cursor, i, i + ahead, price, table);
-                    held = 0;
-                    rest = table[PLAN_COSTS + cursor];
-                    continue;
+            if cursor <= laid {
+                laid = (cursor - 1) & !(LAY_OUT - 1);
+                for (row, lead) in rows.iter().zip(&mut *leads) {
+                    lay_out(self.from, laid..cursor, row, lead);
                 }
-                held = ((ahead as u32) << 23) | ((behind as u32) << 3);
-                ml = ahead;
             }
-            let mut best = match_cost::<CHAINS>(table, i, ml) + price;
-            if CHAINS == 2 {
-                let place = leads[1][i] as u16 as usize + 8;
-                let short = match8(self.win, at, place);
-                let cost =
-                    match_cost::<1>(table, i, short) + priced(leads[1][LINK_PART + i], table);
-                best = best.min(cost);
+            while cursor > laid {
+                let i = (cursor - 1) & (LINK_PART - 1);
+                let at = PLAN_HERE + i;
+                let bytes = load_u64(self.win, at);
+                let place = leads[0][i] as u16 as usize;
+                let ahead = if LONG == 4 {
+                    (load_u32(self.win, place + 8) ^ bytes as u32).trailing_zeros()
+                } else {
+                    (load_u64(self.win, place + 8) ^ bytes).trailing_zeros()
+                };
+                let behind =
+                    (load_u64(self.win, place) ^ load_u64(self.win, at - 8)).leading_zeros();
+                // Compare in bits, including partial bytes for tie-breaking. Moving back one
+                // byte shifts eight bits from the backward span to the forward span.
+                let found = (ahead << 20) | behind;
+                let own = priced(leads[0][LINK_PART + i], table);
+                held = if held & 0xffff8 != 0 {
+                    held + ((8 << 20) - 8)
+                } else {
+                    0
+                };
+                if held < found {
+                    price = own;
+                    held = found;
+                }
+                let mut ml = (held >> 23) as usize;
+                if ml == LONG {
+                    let (back, ahead, behind) =
+                        self.longest(i, (price >> 9) as usize & 0x7fff, LONG);
+                    let ahead = ahead & 511;
+                    let behind = behind.min(i);
+                    let tag = (back << 9) | ((back_dist_index(back) + 1) << 24);
+                    price = priced(tag as u32, table);
+                    if behind > self.cover || ahead + behind > MAX_MATCH {
+                        cursor = (i - behind) & (LINK_PART - 1);
+                        cover(cursor, i, i + ahead, price, table, steps);
+                        held = 0;
+                        rest = table[PLAN_COSTS + cursor];
+                        continue;
+                    }
+                    held = ((ahead as u32) << 23) | ((behind as u32) << 3);
+                    ml = ahead;
+                }
+                let mut best = match_cost::<CHAINS>(table, i, ml) + price;
+                if CHAINS == 2 {
+                    let place = leads[1][i] as u16 as usize + 8;
+                    let short = match8(self.win, at, place);
+                    let cost =
+                        match_cost::<1>(table, i, short) + priced(leads[1][LINK_PART + i], table);
+                    best = best.min(cost);
+                }
+                best = best.min(rest + table[bytes as u8 as usize]);
+                rest = best & HIGH;
+                table[PLAN_COSTS + i] = rest;
+                steps[i] = best as u32;
+                cursor = i;
             }
-            best = best.min(rest + table[bytes as u8 as usize]);
-            rest = best & HIGH;
-            table[PLAN_COSTS + i] = rest;
-            table[PLAN_STEPS + i] = u64::from(best as u32);
-            cursor = i;
         }
     }
 
@@ -435,6 +471,19 @@ impl Search<'_> {
 fn matching_before(win: &Window, at: usize, dist: usize, max: usize) -> usize {
     let mut back = 0;
     while back < max {
+        // Most spans end within a few words. Compare longer ones four words at a time.
+        while back >= 32 && back + 32 <= max {
+            let pos = at - back - 32;
+            let here: &[u8; 32] = win[pos & 0xffff..].first_chunk().unwrap();
+            let there: &[u8; 32] = win[(pos - dist) & 0xffff..].first_chunk().unwrap();
+            if here != there {
+                break;
+            }
+            back += 32;
+        }
+        if back == max {
+            break;
+        }
         let pos = at - back - 8;
         let diff = load_u64(win, pos & 0xffff) ^ load_u64(win, (pos - dist) & 0xffff);
         if diff != 0 {
@@ -494,20 +543,33 @@ fn match_cost<const CHAINS: usize>(table: &Table, i: usize, len: usize) -> u64 {
 }
 
 /// Fill the suffix with matches ending at `end`, then extend backward in full-length steps.
-fn cover(first: usize, last: usize, end: usize, price: u64, table: &mut Table) {
+/// No match from before `first` reaches past `first + MAX_MATCH`, so later costs stay unset.
+fn cover(first: usize, last: usize, end: usize, price: u64, table: &mut Table, steps: &mut Steps) {
     let whole = first.max(end.saturating_sub(MAX_MATCH));
     let rest = table[PLAN_COSTS + end] + price;
-    for j in whole..=last {
-        let i = j & (LINK_PART - 1);
-        let best = table[PLAN_DOWN + ((MAX_MATCH + i - end) & 511)] + rest;
-        table[PLAN_COSTS + i] = best & HIGH;
-        table[PLAN_STEPS + i] = best;
-    }
     let step = table[PLAN_DOWN] + price;
-    for j in (first..whole).rev() {
-        let i = j & (LINK_PART - 1);
-        table[PLAN_COSTS + i] = table[PLAN_COSTS + i + MAX_MATCH] + (step & HIGH);
-        table[PLAN_STEPS + i] = step;
+    let (prices, costs) = table.split_at_mut(PLAN_COSTS);
+    let down = &prices[PLAN_DOWN + (MAX_MATCH + whole - end)..];
+    let near = costs[whole..=last].iter_mut().zip(&mut steps[whole..=last]);
+    for ((cost, step), &length) in near.zip(down) {
+        let best = length + rest;
+        *cost = best & HIGH;
+        *step = best as u32;
+    }
+    if first == whole {
+        return;
+    }
+    steps[first..whole].fill(step as u32);
+    let mut repeat = |to: Range<usize>, from: usize, times: usize| {
+        let (costs, rest) = costs.split_at_mut(from);
+        for (cost, &rest) in costs[to].iter_mut().zip(&*rest) {
+            *cost = rest + (step & HIGH) * times as u64;
+        }
+    };
+    let (times, odd) = ((whole - first) / MAX_MATCH, (whole - first) % MAX_MATCH);
+    repeat(first..first + odd, whole - odd + MAX_MATCH, times + 1);
+    if times > 0 {
+        repeat(first + odd..first + MAX_MATCH, whole, times);
     }
 }
 
@@ -573,7 +635,7 @@ impl Output<'_> {
             .unwrap();
         let mut count = 0;
         while cur < end {
-            let step = steps[cur & (LINK_PART - 1)] as u32;
+            let step = steps[cur & (LINK_PART - 1)];
             let byte = step as u8 as usize;
             let len = byte + 3;
             let is_match = step & 256 != 0;
@@ -604,7 +666,7 @@ impl Output<'_> {
     #[cold]
     fn follow(&mut self, from: usize, mut at: usize, stop: usize, steps: &Steps) -> usize {
         while at < stop {
-            let step = steps[at - from] as u32;
+            let step = steps[at - from];
             if step & 256 != 0 {
                 let dist = ((step >> 9) as usize & 0x7fff) + 1;
                 if dist <= at {
