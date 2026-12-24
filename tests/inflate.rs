@@ -123,10 +123,13 @@ fn no_output_room_can_finish_or_leave_pending_output() {
         Ok(false)
     );
     assert!(decoder.can_read_without_input());
-    let start = decoder.total_in() as usize;
-    assert_eq!(decoder.decompress(&[], &mut output[2..]), Ok(false));
+    // The end was decoded ahead, but is only reported with the last output.
+    assert_eq!(decoder.total_in() as usize, bits.data.len());
+    assert_eq!(decoder.decompress(&[], &mut output[2..258]), Ok(false));
+    assert!(decoder.can_read_without_input());
+    assert_eq!(decoder.decompress(&[], &mut output[258..]), Ok(true));
     assert_eq!(output, [b'a'; 259]);
-    assert_eq!(decoder.decompress(&bits.data[start..], &mut []), Ok(true));
+    assert_eq!(decoder.decompress(&[], &mut []), Ok(true));
 }
 
 #[test]

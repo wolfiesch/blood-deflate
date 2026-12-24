@@ -10,7 +10,9 @@ mod huffman;
 
 use alloc::boxed::Box;
 use core::fmt;
-use history::{copy_exactly, copy_past, copy_roomy, History, DIRECT, LONGEST, ROOM, SLACK, WINDOW};
+use history::{
+    copy_exactly, copy_past, copy_roomy, History, Run, DIRECT, LONGEST, ROOM, SLACK, WINDOW,
+};
 use huffman::{Bits, Tables, CL_ORDER, END, FIXED, LITERAL, SPECIAL};
 
 /// A stream error. Reset the decoder before starting another stream.
@@ -226,7 +228,8 @@ impl Inflater {
         self.total_out
     }
 
-    /// Whether a literal, match or completion is pending without further input.
+    /// Whether output or completion is pending without further input. Ask this
+    /// before waiting for more input, as calls decode ahead of their output.
     pub fn can_read_without_input(&self) -> bool {
         self.pending > 0
             || matches!(
@@ -239,6 +242,10 @@ impl Inflater {
     /// the two caller slices by the changes in total_in and total_out, even
     /// on error. More input or output space may be needed after Ok(false).
     /// Errors and completion are sticky until reset.
+    ///
+    /// With a small `output`, a call may take input for up to 64 KiB more than
+    /// fits and keep that for the next calls. It never takes input past the end
+    /// of the stream.
     ///
     /// Output beyond the bytes counted by total_out is unspecified: a match
     /// copy may overwrite up to 39 bytes past its end, within `output`.
@@ -279,7 +286,9 @@ impl Inflater {
             let start = history.end;
             let mut out = Output {
                 past: &[],
-                limit: start + output.len(),
+                // Decode ahead as far as the buffer goes, as each call costs
+                // time to leave the main loop and enter it again.
+                limit: history.buffer.len() - ROOM,
                 buffer: &mut history.buffer,
                 start,
                 at: start,
@@ -614,7 +623,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
     // 56 are held. Refilling keeps it valid: it only adds bits above them. So
     // look up first and refill after, which keeps the refill off the critical
     // path wherever enough bits are sure to be left.
-    let mut run = history::Run::default();
+    let mut run = Run::default();
     span.next = loop {
         if rest.len() < 16 || at > end || TAIL && limit - at < room {
             break Ok(State::Codes);
