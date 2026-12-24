@@ -12,6 +12,7 @@ cargo-fuzz = true
 [dependencies]
 blood-deflate = { path = ".." }
 libfuzzer-sys = "0.4"
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
 libdeflater = "1.27"
 miniz_oxide = "0.9"
 
@@ -32,6 +33,13 @@ bench = false
 [[bin]]
 name = "stream"
 path = "fuzz_targets/stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decode"
+path = "fuzz_targets/decode.rs"
 test = false
 doc = false
 bench = false
