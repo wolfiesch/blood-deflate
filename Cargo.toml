@@ -3,15 +3,20 @@ name = "blood-deflate"
 version = "0.1.0"
 description = "Streaming DEFLATE and zlib compression and decompression in safe Rust, adapted from Blood's standard library."
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.75"
 license = "MIT AND BSD-3-Clause"
 repository = "https://github.com/wolfiesch/blood-deflate"
 keywords = ["deflate", "zlib", "compression", "encoder", "safe"]
 categories = ["compression"]
 include = ["src", "tests", "LICENSE", "THIRD-PARTY-NOTICES.md", "README.md"]
 
+[features]
+default = ["std"]
+# Picks the fastest checksum at run time and implements `std::error::Error`.
+std = ["simd-adler32/std"]
+
 [dependencies]
-simd-adler32 = "0.3"
+simd-adler32 = { version = "0.3", default-features = false }
 
 [dev-dependencies]
 flate2 = "1"

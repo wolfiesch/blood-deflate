@@ -1,9 +1,11 @@
 //! Levels 1 and 2: probe two adjacent hashes, then advance by two or eight on a miss.
 
+use alloc::vec::Vec;
+
 use crate::common::{
     distance_index, extend_to_limit, hash_factor, load_u64, pack_match, pack_pair, BitWriter,
-    Histogram, ENC_STRETCH, ENC_TAIL, ENC_TAIL_32, LEN_SYM, MAX_MATCH, SYM_DIST, SYM_STRIDE,
-    WINDOW,
+    Histogram, Leading, ENC_STRETCH, ENC_TAIL, ENC_TAIL_32, LEN_SYM, MAX_MATCH, SYM_DIST,
+    SYM_STRIDE, WINDOW,
 };
 use crate::tokens::TokStream;
 use crate::{sized, Scratch};
@@ -94,7 +96,7 @@ fn encode<const N: usize, const WIDE: bool>(
         // Even on incompressible input, interleave short dense probes with sparse runs.
         sparse = rate >= sparse_limit && !sparse;
         let from = at;
-        let dst = slab[ts.count..].first_chunk_mut::<ENC_STRETCH>().unwrap();
+        let dst = slab[ts.count..].leading_mut::<ENC_STRETCH>().unwrap();
         let (next, found) = if sparse {
             let stop = end.min(at + if WIDE { 512 } else { 256 });
             pairs::<N, WIDE, 8>(data, at, stop, key, table, dst, &mut ts.seen)
@@ -161,7 +163,7 @@ fn note<const N: usize>(table: &mut [u32; N], word: u64, key: u64, at: usize) ->
         (h, h as u32)
     };
     let slot = (index >> (64 - N.trailing_zeros())) as usize;
-    value.wrapping_sub(std::mem::replace(&mut table[slot & (N - 1)], value))
+    value.wrapping_sub(core::mem::replace(&mut table[slot & (N - 1)], value))
 }
 
 #[cold]
@@ -189,7 +191,7 @@ fn candidate(data: &[u8], bytes: &[u8; 18], at: usize, more: usize, dist: u32) -
         return 0;
     }
     let from = place - dist as usize;
-    let other = data[from..].first_chunk::<16>().unwrap();
+    let other = data[from..].leading::<16>().unwrap();
     let first = load_u64(bytes, more) ^ load_u64(other, 0);
     if first != 0 {
         return (first.trailing_zeros() >> 3) as usize;
@@ -235,7 +237,7 @@ fn pairs<const N: usize, const WIDE: bool, const STEP: usize>(
     let (mut one, mut two) = probe(table, key, load_u64(data, at), at);
     // The last probe can look two bytes ahead and compare sixteen bytes there.
     let mut remaining = &data[at..stop + ENC_TAIL];
-    while let Some(bytes) = remaining.first_chunk::<18>() {
+    while let Some(bytes) = remaining.leading::<18>() {
         let first = one.wrapping_sub(1) < WINDOW as u32;
         let mut dist = if first { one } else { two };
         let mut more = usize::from(!first);

@@ -1,8 +1,10 @@
 //! Levels 4 to 6: two hash chains, lazy matches.
 
+use alloc::vec::Vec;
+
 use crate::common::{
-    extend_to_limit, load_u64, match8, BitWriter, ENC_STRETCH, ENC_TAIL, MAX_MATCH, SYM_STRIDE,
-    WINDOW,
+    extend_to_limit, load_u64, match8, BitWriter, Leading, ENC_STRETCH, ENC_TAIL, MAX_MATCH,
+    SYM_STRIDE, WINDOW,
 };
 use crate::links::{links_depth, Links};
 use crate::tokens::{Counts, TokStream};
@@ -117,7 +119,7 @@ impl Search {
         slab: &mut [u32],
         ts: &mut TokStream,
     ) -> usize {
-        let [long, short] = chains.map(|chain| chain.first_chunk::<N>().unwrap());
+        let [long, short] = chains.map(|chain| chain.leading::<N>().unwrap());
         let probe = |at: usize| {
             let slot = at & (N - 1);
             let near = link_dist(at, usize::from(short[slot]), at);

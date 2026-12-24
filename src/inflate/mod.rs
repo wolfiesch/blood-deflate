@@ -7,6 +7,7 @@
 mod history;
 mod huffman;
 
+use alloc::boxed::Box;
 use core::fmt;
 use history::{History, WINDOW};
 use huffman::{
@@ -41,7 +42,8 @@ impl fmt::Display for Error {
     }
 }
 
-impl core::error::Error for Error {}
+#[cfg(feature = "std")]
+impl std::error::Error for Error {}
 
 #[derive(Clone, Copy, Debug)]
 enum State {
@@ -256,7 +258,7 @@ impl Inflater {
                 State::Header => {
                     let header = (need!(self.bits.read(input, 16)) as u16).swap_bytes();
                     let cmf = header >> 8;
-                    if cmf & 15 != 8 || cmf >> 4 > 7 || !header.is_multiple_of(31) {
+                    if cmf & 15 != 8 || cmf >> 4 > 7 || header % 31 != 0 {
                         return Err(Error::Malformed);
                     }
                     if !self.compatible {

@@ -1,5 +1,35 @@
 //! Token encoding, symbol lookup, match extension and the bit writer shared by every level.
 
+use alloc::vec::Vec;
+
+/// The standard `first_chunk` methods, which need Rust 1.77.
+pub(crate) trait Leading<T> {
+    fn leading<const N: usize>(&self) -> Option<&[T; N]>;
+    fn leading_mut<const N: usize>(&mut self) -> Option<&mut [T; N]>;
+    fn split_leading_mut<const N: usize>(&mut self) -> Option<(&mut [T; N], &mut [T])>;
+}
+
+impl<T> Leading<T> for [T] {
+    #[inline(always)]
+    fn leading<const N: usize>(&self) -> Option<&[T; N]> {
+        self.get(..N)?.try_into().ok()
+    }
+
+    #[inline(always)]
+    fn leading_mut<const N: usize>(&mut self) -> Option<&mut [T; N]> {
+        self.get_mut(..N)?.try_into().ok()
+    }
+
+    #[inline(always)]
+    fn split_leading_mut<const N: usize>(&mut self) -> Option<(&mut [T; N], &mut [T])> {
+        if self.len() < N {
+            return None;
+        }
+        let (head, rest) = self.split_at_mut(N);
+        Some((head.try_into().ok()?, rest))
+    }
+}
+
 /// RFC 1951's maximum backward distance.
 pub(crate) const WINDOW: usize = 32_768;
 pub(crate) const MAX_MATCH: usize = 258;
@@ -193,11 +223,9 @@ pub(crate) fn match_len_fast(data: &[u8], at: usize, dist: usize) -> usize {
 
 #[cold]
 pub(crate) fn is_all_byte(data: &[u8], byte: u8) -> bool {
-    let (chunks, rest) = data.as_chunks::<32>();
-    chunks
-        .iter()
-        .all(|c| c.iter().fold(0, |acc, &b| acc | (b ^ byte)) == 0)
-        && rest.iter().all(|&b| b == byte)
+    let mut chunks = data.chunks_exact(32);
+    chunks.all(|c| c.iter().fold(0, |acc, &b| acc | (b ^ byte)) == 0)
+        && chunks.remainder().iter().all(|&b| b == byte)
 }
 
 /// Least-significant-bit-first writer. `acc` holds fewer than eight pending bits between calls.

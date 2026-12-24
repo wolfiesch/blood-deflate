@@ -1,7 +1,9 @@
 //! Inputs of at most 1,024 bytes, the same at every level from 1 to 10.
 
+use alloc::vec::Vec;
+
 use crate::common::{
-    distance_index, extend_match, hash_factor, pack_match, BitWriter, LEN_SYM, MAX_MATCH,
+    distance_index, extend_match, hash_factor, pack_match, BitWriter, Leading, LEN_SYM, MAX_MATCH,
 };
 use crate::huff::{emit_block_choice, BlockPlan, FIXED_LITERALS};
 
@@ -61,7 +63,7 @@ struct Chains<'a> {
 impl Chains<'_> {
     #[inline]
     fn insert(&mut self, input: &[u8], at: usize) {
-        let &[a, b, c] = input[at..].first_chunk().unwrap();
+        let &[a, b, c] = input[at..].leading().unwrap();
         let word = u64::from(u32::from_le_bytes([a, b, c, 0]));
         let slots = self.head.len();
         let hash = word.wrapping_mul(hash_factor(3)) >> (64 - slots.trailing_zeros());

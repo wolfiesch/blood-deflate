@@ -1,6 +1,6 @@
 //! Compact `u16` hash chains for levels 4 to 10.
 
-use crate::common::{extend_match, hash_factor, load_u64, LINK_PART};
+use crate::common::{extend_match, hash_factor, load_u64, Leading, LINK_PART};
 
 /// Positions linked between checks for a run of one byte.
 const RUN_CHECK: usize = 64;
@@ -77,7 +77,7 @@ fn add_rows<const HEADS: usize>(
     to: usize,
     factor: u64,
 ) {
-    let (heads, earlier) = table.split_first_chunk_mut::<HEADS>().unwrap();
+    let (heads, earlier) = table.split_leading_mut::<HEADS>().unwrap();
     let shift = 64 - HEADS.trailing_zeros();
     while from < to {
         let count = (to - from).min(LINK_PART - (from & (LINK_PART - 1)));

@@ -1,7 +1,9 @@
 //! Level 3: a short-key and a long-key hash table, greedy matches.
 
+use alloc::vec::Vec;
+
 use crate::common::{
-    hash_factor, load_u64, match_len_fast, BitWriter, ENC_STRETCH, ENC_TAIL, ENC_TAIL_32,
+    hash_factor, load_u64, match_len_fast, BitWriter, Leading, ENC_STRETCH, ENC_TAIL, ENC_TAIL_32,
     SYM_STRIDE, WINDOW,
 };
 use crate::tokens::TokStream;
@@ -64,8 +66,8 @@ fn encode<const N: usize>(
     let n = data.len();
     let cap = n.min(61 * ENC_STRETCH) + 2 * ENC_STRETCH;
     let slab = sized(&mut scratch.slab, N * 2 + cap + MARKS * SYM_STRIDE);
-    let (short, slab) = slab.split_first_chunk_mut::<N>().unwrap();
-    let (long, slab) = slab.split_first_chunk_mut::<N>().unwrap();
+    let (short, slab) = slab.split_leading_mut::<N>().unwrap();
+    let (long, slab) = slab.split_leading_mut::<N>().unwrap();
     short.fill(0);
     long.fill(0);
     slab[cap..cap + SYM_STRIDE].fill(0);

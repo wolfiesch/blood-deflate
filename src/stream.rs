@@ -1,3 +1,5 @@
+use alloc::vec::Vec;
+
 use crate::{common::BitWriter, huff, Deflater};
 use simd_adler32::Adler32;
 
@@ -141,7 +143,7 @@ impl Encoder {
             } else {
                 self.staged.extend_from_slice(part);
                 if self.staged.len() == prefix + CHUNK || self.last != Flush::None {
-                    let mut staged = std::mem::take(&mut self.staged);
+                    let mut staged = core::mem::take(&mut self.staged);
                     self.encode(&staged);
                     let keep = self.keep(staged.len());
                     let start = staged.len() - keep;

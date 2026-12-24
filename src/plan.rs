@@ -2,11 +2,12 @@
 //!
 //! The parser follows Zstandard, as modified in Blood's `encode/dp.blood`.
 
-use std::ops::Range;
+use alloc::vec::Vec;
+use core::ops::Range;
 
 use crate::common::{
-    back_dist_index, extend_match, is_all_byte, load_u64, match8, BitWriter, ENC_STRETCH, LEN_SYM,
-    LINK_PART, MAX_MATCH, MAX_STORED, SYM_DIST, SYM_STRIDE, WINDOW,
+    back_dist_index, extend_match, is_all_byte, load_u64, match8, BitWriter, Leading, ENC_STRETCH,
+    LEN_SYM, LINK_PART, MAX_MATCH, MAX_STORED, SYM_DIST, SYM_STRIDE, WINDOW,
 };
 use crate::huff::emit_stored_multi;
 use crate::links::{links_depth, Links};
@@ -104,15 +105,15 @@ pub(crate) fn deflate(
     // price() sets the impossible lengths. The backward pass writes each
     // reachable cost before use, so the rest needs no sentinel fill.
     let table = sized(&mut scratch.table, PLAN_TABLE)
-        .first_chunk_mut::<PLAN_TABLE>()
+        .leading_mut::<PLAN_TABLE>()
         .unwrap();
     let steps = sized(&mut scratch.steps, LINK_PART)
-        .first_chunk_mut::<LINK_PART>()
+        .leading_mut::<LINK_PART>()
         .unwrap();
     scratch.window.resize(PLAN_WINDOW, SENTINEL);
-    let copy = scratch.window.first_chunk_mut::<PLAN_WINDOW>().unwrap();
+    let copy = scratch.window.leading_mut::<PLAN_WINDOW>().unwrap();
     // A panic can leave any part of the copy overwritten. Narrow this only on normal exit.
-    let mut dirty = std::mem::replace(&mut scratch.window_dirty, 0..PLAN_WINDOW);
+    let mut dirty = core::mem::replace(&mut scratch.window_dirty, 0..PLAN_WINDOW);
     if dirty.is_empty() {
         dirty = PLAN_HERE..PLAN_HERE;
     }
@@ -197,14 +198,12 @@ pub(crate) fn deflate(
             let (win, direct) = window(data, from, copy, &mut dirty);
             let row = |chain: &Links| {
                 chain.earlier(links)[from & chain.mask..]
-                    .first_chunk::<LINK_PART>()
+                    .leading::<LINK_PART>()
                     .unwrap()
             };
             let planned = len < LINK_PART || has_matches(win, from, row(chains.last().unwrap()));
             if planned {
-                let leads = output.slab[cap..rows]
-                    .as_chunks_mut::<{ 2 * LINK_PART }>()
-                    .0;
+                let leads = &mut output.slab[cap..rows];
                 let long_row = row(&chains[0]);
                 let short_row = row(chains.last().unwrap());
                 counts.price(table);
@@ -217,27 +216,9 @@ pub(crate) fn deflate(
                     cover: effort.cover,
                 };
                 match level {
-                    7 | 8 => search.run::<8, 1>(
-                        len,
-                        [long_row],
-                        leads.first_chunk_mut().unwrap(),
-                        table,
-                        steps,
-                    ),
-                    9 => search.run::<8, 2>(
-                        len,
-                        [long_row, short_row],
-                        leads.first_chunk_mut().unwrap(),
-                        table,
-                        steps,
-                    ),
-                    _ => search.run::<4, 2>(
-                        len,
-                        [long_row, short_row],
-                        leads.first_chunk_mut().unwrap(),
-                        table,
-                        steps,
-                    ),
+                    7 | 8 => search.run::<8, 1>(len, [long_row], leads, table, steps),
+                    9 => search.run::<8, 2>(len, [long_row, short_row], leads, table, steps),
+                    _ => search.run::<4, 2>(len, [long_row, short_row], leads, table, steps),
                 }
             }
             at = output.part(from, at, end, planned.then_some(&*steps), direct);
@@ -262,7 +243,7 @@ fn window<'a>(
     dirty: &mut Range<usize>,
 ) -> (&'a Window, bool) {
     if from >= PLAN_HERE {
-        if let Some(win) = data[from - PLAN_HERE..].first_chunk() {
+        if let Some(win) = data[from - PLAN_HERE..].leading() {
             return (win, true);
         }
     }
@@ -340,10 +321,13 @@ impl Search<'_> {
         &self,
         len: usize,
         rows: [&[u16; LINK_PART]; CHAINS],
-        leads: &mut [Leads; CHAINS],
+        leads: &mut [u32],
         table: &mut Table,
         steps: &mut Steps,
     ) {
+        let mut parts = leads.chunks_exact_mut(2 * LINK_PART);
+        let mut leads: [&mut Leads; CHAINS] =
+            core::array::from_fn(|_| parts.next().unwrap().try_into().unwrap());
         table[PLAN_COSTS + len..=PLAN_COSTS + len + MAX_MATCH].fill(0);
         let mut held = 0u32;
         let (mut price, mut rest) = (0, 0);
@@ -353,7 +337,7 @@ impl Search<'_> {
         while cursor > 0 {
             if cursor <= laid {
                 laid = (cursor - 1) & !(LAY_OUT - 1);
-                for (row, lead) in rows.iter().zip(&mut *leads) {
+                for (row, lead) in rows.iter().zip(&mut leads) {
                     lay_out(self.from, laid..cursor, row, lead);
                 }
             }
@@ -438,7 +422,7 @@ impl Search<'_> {
     }
 
     fn walk<const N: usize>(&self, i: usize, mut best: usize, mut len: usize) -> (usize, usize) {
-        let earlier = self.earlier.first_chunk::<N>().unwrap();
+        let earlier = self.earlier.leading::<N>().unwrap();
         let at = PLAN_HERE + i;
         let here = (self.from + i) as u16;
         let mut place = here;
@@ -474,8 +458,8 @@ fn matching_before(win: &Window, at: usize, dist: usize, max: usize) -> usize {
         // Most spans end within a few words. Compare longer ones four words at a time.
         while back >= 32 && back + 32 <= max {
             let pos = at - back - 32;
-            let here: &[u8; 32] = win[pos & 0xffff..].first_chunk().unwrap();
-            let there: &[u8; 32] = win[(pos - dist) & 0xffff..].first_chunk().unwrap();
+            let here: &[u8; 32] = win[pos & 0xffff..].leading().unwrap();
+            let there: &[u8; 32] = win[(pos - dist) & 0xffff..].leading().unwrap();
             if here != there {
                 break;
             }
@@ -631,7 +615,7 @@ impl Output<'_> {
         let pad = seen[319];
         // Even for a partial last stretch, the layout scratch follows the token area.
         let tokens = self.slab[self.stream.count..]
-            .first_chunk_mut::<ENC_STRETCH>()
+            .leading_mut::<ENC_STRETCH>()
             .unwrap();
         let mut count = 0;
         while cur < end {
@@ -772,7 +756,7 @@ fn high_entropy(part: &[u8], limit: u32) -> bool {
 fn probe(table: &mut [u32; 2_048], word: u32, pos: usize) -> (u32, u32) {
     let slot = (word.wrapping_mul(0x9e37_79b1) >> 21) as usize;
     let tag = (word ^ (word >> 16)) << 16;
-    let prev = std::mem::replace(&mut table[slot], tag | (pos as u32 & 0xffff));
+    let prev = core::mem::replace(&mut table[slot], tag | (pos as u32 & 0xffff));
     (prev, tag)
 }
 

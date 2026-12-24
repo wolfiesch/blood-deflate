@@ -102,7 +102,7 @@ To repeat the tables, run `BENCH_ONLY='blood-deflate,libdeflate (C),sirocco' bas
 
 To generate new cases, use `cargo +nightly fuzz run shapes`, `bytes` or `stream` with cargo-fuzz. Build the comparison program in `parity/` with Blood v0.0.22, then run `bash parity/run.sh PATH_TO_BINARY` from the repository root.
 
-Rust 1.88 or later. This is a first release: the API may still change.
+Rust 1.75 or later. The crate needs only `alloc` when you turn off the default `std` feature, which picks the fastest checksum at run time. This is a first release: the API may still change.
 
 ## License
 

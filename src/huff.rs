@@ -1,7 +1,9 @@
 //! Huffman code construction and block emission.
 
+use alloc::vec::Vec;
+
 use crate::common::{
-    BitWriter, DIST_BASE, DIST_EXTRA, LENGTH_BASE, LENGTH_EXTRA, LEN_SYM, MAX_STORED,
+    BitWriter, Leading, DIST_BASE, DIST_EXTRA, LENGTH_BASE, LENGTH_EXTRA, MAX_STORED,
 };
 
 /// Clipping long codes overfills the code space. Split a shorter code into two and remove one
@@ -299,9 +301,9 @@ fn payload_bits(
 
 const fn fixed_code(s: u32) -> (u32, u8) {
     let (code, len) = match s {
-        0..144 => (0x30 + s, 8),
-        144..256 => (0x190 + s - 144, 9),
-        256..280 => (s - 256, 7),
+        0..=143 => (0x30 + s, 8),
+        144..=255 => (0x190 + s - 144, 9),
+        256..=279 => (s - 256, 7),
         _ => (0xc0 + s - 280, 8),
     };
     (code.reverse_bits() >> (32 - len), len)
@@ -365,16 +367,19 @@ impl Spelling {
             sp.sec_len[256 + s] = lit_lens[s] as u64;
             s += 1;
         }
-        let mut len = 3;
-        while len <= 258 {
-            let li = LEN_SYM[len] as usize;
+        let (mut li, mut len) = (0, 3);
+        while li < 29 {
             let width = lit_lens[257 + li];
-            if width != 0 {
-                let extra = (len - LENGTH_BASE[li]) as u32;
-                sp.first_val[253 + len] = (lit_codes[257 + li] | (extra << width)) as u64;
-                sp.first_len[253 + len] = width + LENGTH_EXTRA[li];
+            let end = if li < 28 { LENGTH_BASE[li + 1] } else { 259 };
+            while len < end {
+                if width != 0 {
+                    let extra = (len - LENGTH_BASE[li]) as u32;
+                    sp.first_val[253 + len] = (lit_codes[257 + li] | (extra << width)) as u64;
+                    sp.first_len[253 + len] = width + LENGTH_EXTRA[li];
+                }
+                len += 1;
             }
-            len += 1;
+            li += 1;
         }
         let mut d = 0;
         while d < 30 {
@@ -448,7 +453,7 @@ impl PackedWriter<'_> {
     }
 
     fn emit_tokens_packed(&mut self, mut tokens: &[u32], sp: &Spelling, eob: u32, eob_len: u8) {
-        while let Some(&[a, b]) = tokens.first_chunk::<2>() {
+        while let Some(&[a, b]) = tokens.leading::<2>() {
             let (first, n) = sp.spell(a);
             self.acc |= first << self.nb;
             self.nb += n;

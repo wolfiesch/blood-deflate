@@ -24,7 +24,12 @@
 //!
 //! The lazy search follows libdeflate and the planner follows Zstandard. `THIRD-PARTY-NOTICES.md`
 //! holds all three licences.
+#![no_std]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
+#[cfg(feature = "std")]
+extern crate std;
 
 mod common;
 mod fast;
@@ -38,8 +43,9 @@ mod stream;
 mod tokens;
 mod two;
 
+use alloc::{vec, vec::Vec};
 use common::BitWriter;
-use std::ops::Range;
+use core::ops::Range;
 pub use stream::{Encoder, Flush, Progress};
 
 /// Reusable compression tables. Output never depends on what an earlier call left behind, so one

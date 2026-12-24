@@ -3,6 +3,8 @@
 //! The token buffer and its histogram snapshots live in a caller-owned `u32` slab beside the hash
 //! tables, so [`TokStream`] holds offsets and every method takes the slab.
 
+use alloc::vec::Vec;
+
 use crate::common::{
     approx_log2, distance_index, pack_match, BitWriter, Histogram, DIST_EXTRA, LENGTH_EXTRA,
     LEN_SYM, LINK_PART, SYM_DIST, SYM_STRIDE,
@@ -238,9 +240,9 @@ impl TokStream {
 
 /// Literal/length and distance counts between two histogram snapshots, plus the end-of-block code.
 fn block_counts(before: &[u32], after: &[u32]) -> ([u32; 286], [u32; 30]) {
-    let mut lit: [u32; 286] = std::array::from_fn(|s| after[s].wrapping_sub(before[s]));
+    let mut lit: [u32; 286] = core::array::from_fn(|s| after[s].wrapping_sub(before[s]));
     lit[256] = 1;
-    let dist = std::array::from_fn(|d| after[SYM_DIST + d].wrapping_sub(before[SYM_DIST + d]));
+    let dist = core::array::from_fn(|d| after[SYM_DIST + d].wrapping_sub(before[SYM_DIST + d]));
     (lit, dist)
 }
 
@@ -351,7 +353,7 @@ impl Counts {
         }
     }
 
-    fn sum(&self, symbols: std::ops::Range<usize>) -> u32 {
+    fn sum(&self, symbols: core::ops::Range<usize>) -> u32 {
         self.lately[symbols].iter().sum()
     }
 
@@ -395,7 +397,7 @@ impl Counts {
         }
         table[PLAN_LENGTHS - 2..=PLAN_LENGTHS + 2].fill(PLAN_NEVER);
         let lengths: [u64; 29] =
-            std::array::from_fn(|i| symbol_price(near, self.lately[257 + i], LENGTH_EXTRA[i]));
+            core::array::from_fn(|i| symbol_price(near, self.lately[257 + i], LENGTH_EXTRA[i]));
         for len in 3..=258 {
             let entry = lengths[usize::from(LEN_SYM[len])] | (253 + len) as u64;
             table[PLAN_LENGTHS + len] = entry;

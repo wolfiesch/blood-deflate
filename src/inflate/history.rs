@@ -1,6 +1,8 @@
 // Blood's prefix decoder uses its output as history. Keep that property
 // within a call and retain only the last window across caller buffer changes.
 
+use alloc::vec::Vec;
+
 pub(crate) const WINDOW: usize = 1 << 15;
 
 #[derive(Default)]
