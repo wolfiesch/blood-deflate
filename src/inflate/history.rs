@@ -16,8 +16,8 @@ pub(crate) const DIRECT: usize = 1 << 16;
 /// The last output, at least a window of it once there is that much.
 #[derive(Default)]
 pub(crate) struct History {
-    buffer: Vec<u8>,
-    end: usize,
+    pub(crate) buffer: Vec<u8>,
+    pub(crate) end: usize,
 }
 
 impl History {
@@ -29,9 +29,9 @@ impl History {
         &self.buffer[..self.end]
     }
 
-    /// The whole buffer and where the history ends, with room after it for
-    /// `room` bytes, at most `DIRECT`, and a whole match in chunks.
-    pub(crate) fn extend(&mut self, room: usize) -> (&mut [u8], usize) {
+    /// Make room after the history for `room` bytes, at most `DIRECT`, and a
+    /// whole match in chunks. This may move the history.
+    pub(crate) fn reserve(&mut self, room: usize) {
         const FULL: usize = WINDOW + DIRECT + LONGEST + SLACK;
         let mut need = self.end + room + LONGEST + SLACK;
         if need > FULL {
@@ -43,12 +43,6 @@ impl History {
         if need > self.buffer.len() {
             self.buffer.resize(FULL.min(need * 2), 0);
         }
-        (&mut self.buffer, self.end)
-    }
-
-    /// Record bytes written after the history by the caller of `extend`.
-    pub(crate) fn advance(&mut self, count: usize) {
-        self.end += count;
     }
 
     /// Append the end of a caller's buffer.
@@ -57,8 +51,8 @@ impl History {
             return;
         }
         let kept = &output[output.len().saturating_sub(WINDOW)..];
-        let (buffer, end) = self.extend(kept.len());
-        buffer[end..end + kept.len()].copy_from_slice(kept);
+        self.reserve(kept.len());
+        self.buffer[self.end..self.end + kept.len()].copy_from_slice(kept);
         self.end += kept.len();
     }
 }
@@ -111,19 +105,15 @@ pub(crate) fn copy_roomy(out: &mut [u8], at: usize, distance: usize, length: usi
 // because it needs the registers that hold the main loop's state.
 #[inline(never)]
 fn repeat(span: &mut [u8], distance: usize, length: usize) {
+    if distance == 1 {
+        let byte = span[0];
+        return span[1..=length.min(LONGEST)].fill(byte);
+    }
     let start = u64::from_le_bytes(span[..8].try_into().expect("length is 8"));
-    let period = if distance == 1 {
-        u128::from(start & 0xff) * (u128::MAX / 0xff)
-    } else {
-        let mut width = distance * 8;
-        let mut period = u128::from(start) & ((1 << width) - 1);
-        while width < 128 {
-            period |= period << width;
-            width *= 2;
-        }
-        period
-    };
-    let pattern = period.to_le_bytes();
+    let period = start & ((1 << (distance * 8)) - 1);
+    let pattern = u128::from(period)
+        .wrapping_mul(COPIES[distance])
+        .to_le_bytes();
     let step = usize::from(STEP[distance]);
     let to = &mut span[distance..][..LONGEST + SLACK];
     let mut i = 0;
@@ -133,6 +123,21 @@ fn repeat(span: &mut [u8], distance: usize, length: usize) {
         i += step * 2;
     }
 }
+
+/// Multiplying a period of 1 to 7 bytes by its entry repeats it over 16.
+const COPIES: [u128; 8] = {
+    let mut copies = [0; 8];
+    let mut distance = 1;
+    while distance < 8 {
+        let mut at = 0;
+        while at < 16 {
+            copies[distance] |= 1 << (at * 8);
+            at += distance;
+        }
+        distance += 1;
+    }
+    copies
+};
 
 /// The whole periods of 1 to 7 bytes in 16.
 const STEP: [u8; 8] = [16, 16, 16, 15, 16, 15, 12, 14];
@@ -147,6 +152,13 @@ fn copy_chunk<const N: usize>(span: &mut [u8], i: usize, distance: usize) {
 // As in inflate/fast.blood, double the available period for overlapping
 // matches; each individual source is already written.
 pub(crate) fn copy_exactly(out: &mut [u8], mut at: usize, distance: usize, length: usize) {
+    if distance >= 8 && length + 8 <= out.len() - at {
+        let span = &mut out[at - distance..at + length + 8];
+        for i in (0..length).step_by(8) {
+            copy_chunk::<8>(span, i, distance);
+        }
+        return;
+    }
     let (src, end) = (at - distance, at + length);
     if length <= 16 {
         for i in at..end {

@@ -9,7 +9,7 @@ mod history;
 mod huffman;
 
 use alloc::boxed::Box;
-use core::{fmt, mem};
+use core::fmt;
 use history::{copy_exactly, copy_past, copy_roomy, History, DIRECT, LONGEST, SLACK, WINDOW};
 use huffman::{Bits, Tables, CL_ORDER, END, FIXED, LITERAL, SPECIAL};
 
@@ -132,6 +132,14 @@ impl Dynamic {
 
 /// A single RFC 1951 raw DEFLATE or RFC 1950 zlib stream.
 pub struct Inflater {
+    // Apart from the history, so that a call can borrow both at once.
+    decoder: Decoder,
+    history: History,
+    total_in: u64,
+    total_out: u64,
+}
+
+struct Decoder {
     state: State,
     bits: Bits,
     zlib: bool,
@@ -140,17 +148,14 @@ pub struct Inflater {
     window: usize,
     compatible: bool,
     adler: simd_adler32::Adler32,
-    total_in: u64,
-    total_out: u64,
-    history: History,
     dynamic: Box<Dynamic>,
 }
 
 impl fmt::Debug for Inflater {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Inflater")
-            .field("zlib", &self.zlib)
-            .field("state", &self.state)
+            .field("zlib", &self.decoder.zlib)
+            .field("state", &self.decoder.state)
             .field("total_in", &self.total_in)
             .field("total_out", &self.total_out)
             .finish_non_exhaustive()
@@ -161,24 +166,26 @@ impl Inflater {
     /// Decode a zlib stream when `zlib` is true, otherwise raw DEFLATE.
     pub fn new(zlib: bool) -> Self {
         Self {
-            state: if zlib { State::Header } else { State::Block },
-            bits: Bits::default(),
-            zlib,
-            last: false,
-            fixed: false,
-            window: WINDOW,
-            compatible: false,
-            adler: simd_adler32::Adler32::new(),
+            decoder: Decoder {
+                state: if zlib { State::Header } else { State::Block },
+                bits: Bits::default(),
+                zlib,
+                last: false,
+                fixed: false,
+                window: WINDOW,
+                compatible: false,
+                adler: simd_adler32::Adler32::new(),
+                dynamic: Box::new(Dynamic {
+                    tables: Tables::new(),
+                    lengths: [0; 316],
+                    lit_count: 0,
+                    total: 0,
+                    index: 0,
+                }),
+            },
+            history: History::default(),
             total_in: 0,
             total_out: 0,
-            history: History::default(),
-            dynamic: Box::new(Dynamic {
-                tables: Tables::new(),
-                lengths: [0; 316],
-                lit_count: 0,
-                total: 0,
-                index: 0,
-            }),
         }
     }
 
@@ -186,19 +193,19 @@ impl Inflater {
     /// Still validate the header, available history, 32 KiB limit and checksum.
     /// This choice persists across [`Self::reset`].
     pub fn new_compatible(zlib: bool) -> Self {
-        Self {
-            compatible: true,
-            ..Self::new(zlib)
-        }
+        let mut inflater = Self::new(zlib);
+        inflater.decoder.compatible = true;
+        inflater
     }
 
     /// Reuse allocated scratch. A new block always selects its own tables.
     pub fn reset(&mut self, zlib: bool) {
-        self.state = if zlib { State::Header } else { State::Block };
-        self.bits = Bits::default();
-        self.zlib = zlib;
-        self.window = WINDOW;
-        self.adler.reset();
+        let decoder = &mut self.decoder;
+        decoder.state = if zlib { State::Header } else { State::Block };
+        decoder.bits = Bits::default();
+        decoder.zlib = zlib;
+        decoder.window = WINDOW;
+        decoder.adler.reset();
         self.history.clear();
         self.total_in = 0;
         self.total_out = 0;
@@ -217,7 +224,7 @@ impl Inflater {
     /// Whether a literal, match or completion is pending without further input.
     pub fn can_read_without_input(&self) -> bool {
         matches!(
-            self.state,
+            self.decoder.state,
             State::Literal(_) | State::Copy { .. } | State::Done
         )
     }
@@ -231,7 +238,9 @@ impl Inflater {
     /// copy may overwrite up to 39 bytes past its end, within `output`.
     pub fn decompress(&mut self, input: &[u8], output: &mut [u8]) -> Result<bool, Error> {
         let mut rest = input;
-        let mut history = mem::take(&mut self.history);
+        let Self {
+            decoder, history, ..
+        } = self;
         // With no history yet, nothing is gained by going through the buffer.
         let direct = output.len() >= DIRECT || history.past().is_empty();
         let stop;
@@ -244,42 +253,44 @@ impl Inflater {
                 start: 0,
                 at: 0,
             };
-            stop = self.run(input, &mut rest, &mut out);
+            stop = decoder.run(input, &mut rest, &mut out);
             written = out.at;
         } else {
-            let (buffer, start) = history.extend(output.len());
+            history.reserve(output.len());
+            let start = history.end;
             let mut out = Output {
                 past: &[],
                 limit: start + output.len(),
-                buffer,
+                buffer: &mut history.buffer,
                 start,
                 at: start,
             };
-            stop = self.run(input, &mut rest, &mut out);
+            stop = decoder.run(input, &mut rest, &mut out);
             written = out.at - start;
             output[..written].copy_from_slice(out.written());
-            history.advance(written);
+            history.end += written;
         }
         if !matches!(stop, Ok(Stop::Input)) {
-            self.unread(input, &mut rest);
+            decoder.unread(input, &mut rest);
         }
         self.total_in += (input.len() - rest.len()) as u64;
         if let Err(error) = stop {
-            self.state = State::Failed(error);
-        } else if !matches!(self.state, State::Done) {
+            decoder.state = State::Failed(error);
+        } else if !matches!(decoder.state, State::Done) {
             let bytes = &output[..written];
-            if direct && !matches!(self.state, State::Trailer) {
+            if direct && !matches!(decoder.state, State::Trailer) {
                 history.retain(bytes);
             }
-            if self.zlib {
-                self.adler.write(bytes);
+            if decoder.zlib {
+                decoder.adler.write(bytes);
             }
         }
-        self.history = history;
         self.total_out += written as u64;
         stop.map(|stop| matches!(stop, Stop::Done))
     }
+}
 
+impl Decoder {
     // Bits kept from an earlier call never fill the field that call stopped
     // at, so finishing it takes new input and all whole bytes left are new.
     fn unread<'a>(&mut self, input: &'a [u8], rest: &mut &'a [u8]) {
@@ -386,6 +397,21 @@ impl Inflater {
                 }
                 State::Lengths => {
                     let d = &mut *self.dynamic;
+                    let (mut bits, mut rest) = (self.bits, *input);
+                    // Four symbols of at most 7 bits, plus 7 extra, fit one refill.
+                    while rest.len() >= 8 && d.index < d.total {
+                        bits.fill(&mut rest);
+                        for _ in 0..4 {
+                            if d.index == d.total {
+                                break;
+                            }
+                            let entry = d.tables.dist.root(bits.word);
+                            let symbol = (entry >> 16) as usize;
+                            let extra = bits.value(entry) - symbol;
+                            d.append(symbol, extra)?;
+                        }
+                    }
+                    (self.bits, *input) = (bits, rest);
                     while d.index < d.total {
                         let entry = need!(self.bits.entry(input, &d.tables.dist));
                         let symbol = (entry >> 16) as usize;
