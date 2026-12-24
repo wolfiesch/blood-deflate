@@ -47,7 +47,7 @@ Levels go from 0 to 10. They are numbered so that a level aims to be faster and 
 ## Limits
 
 - One-shot compression needs the whole input in memory. Streaming buffers up to 512 KiB of new input and keeps up to 32 KiB of history across chunks, `Partial` and `Sync`. `Full` clears that history. A single initial `Finish` uses the one-shot parser and may buffer the entire compressed result.
-- Decompression is not the fastest available. On 24 Rust packages, 24 ZIP files and 36 PNGs, sirocco decoded about 5 to 15% faster. blood-deflate decoded about 1.2 to 1.5 times as fast as zlib-rs and 1.7 to 2.9 times as fast as miniz_oxide.
+- Decompression is not the fastest available. On 24 Rust packages, 24 ZIP files and 36 PNGs, sirocco decoded about 7 to 13% faster. blood-deflate decoded about 1.2 to 1.5 times as fast as zlib-rs and 1.7 to 2.8 times as fast as miniz_oxide.
 - Results depend on the data. On screenshot and chart PNGs at level 6, sirocco was faster with slightly larger output. On photo PNGs, blood-deflate was faster and slightly smaller.
 - There is no gzip wrapper or preset dictionary support. This crate is independent of `flate2`. The results above used an experimental `flate2` adapter that is not included. Both ran on a Ryzen 9 9950X3D and an M4 Pro.
 - For untrusted input, set a limit on total decompressed bytes. A fixed-size output slice limits only one call.
