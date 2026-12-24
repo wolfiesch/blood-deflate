@@ -101,6 +101,8 @@ AMD Ryzen 9 9950X3D, pinned to one core of a machine that was busy with other wo
 
 To repeat the tables, run `BENCH_ONLY='blood-deflate,libdeflate (C),sirocco,zlib-rs' bash bench/run.sh results 3` with Rust 1.100, curl and unzip. A warmup round checks every stream with libdeflate. Omit `BENCH_ONLY` to include all encoders.
 
+To race this crate against Blood itself, build the program in `parity/` with Blood v0.0.22, then run `bash bench/race.sh PATH_TO_BINARY`. It uses the corpus that `bench/run.sh` downloads.
+
 ## Correctness
 
 - `#![forbid(unsafe_code)]` applies to the library. Its one dependency, `simd-adler32`, uses unsafe code for the zlib checksum.
