@@ -661,9 +661,12 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
                 break Ok(State::EndBlock);
             }
         }
-        let length = bits.value(entry);
+        // The next lookup waits for this one, so start it before anything else.
+        let (word, coded) = (bits.word, entry);
+        bits.consume(entry);
         // At least 14 bits are left, enough to look up before the refill.
         entry = tables.dist.root(bits.word);
+        let length = Bits::value_in(word, coded);
         if entry & SPECIAL != 0 {
             rarely();
             // A long distance takes at most 28 bits, and the next lookup 11.
@@ -678,7 +681,10 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
             // Root codes have at most 8 bits, so this is rarely needed.
             bits.fill(&mut rest);
         }
-        let distance = bits.value(entry);
+        let (word, coded) = (bits.word, entry);
+        bits.consume(entry);
+        entry = tables.lit.root(bits.word);
+        let distance = Bits::value_in(word, coded);
         let inside = distance <= at;
         if !inside {
             rarely();
@@ -689,7 +695,6 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
         if TAIL && length > limit - at {
             break Ok(State::Copy { length, distance });
         }
-        entry = tables.lit.root(bits.word);
         if !inside {
             copy_past(past, out, at, distance, length);
         } else if TAIL && out.len() - at < LONGEST + SLACK {

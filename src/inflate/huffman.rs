@@ -329,8 +329,15 @@ impl Bits {
     /// Base plus extra bits of a length, distance or precode entry, then drop them.
     #[inline(always)]
     pub(crate) fn value(&mut self, entry: u32) -> usize {
-        let field = self.word & ((1 << (entry & 0x3f)) - 1);
+        let word = self.word;
         self.consume(entry);
+        Self::value_in(word, entry)
+    }
+
+    /// The value of an entry looked up in `word`.
+    #[inline(always)]
+    pub(crate) fn value_in(word: u64, entry: u32) -> usize {
+        let field = word & ((1 << (entry & 0x3f)) - 1);
         // The flags above the width are clear here, and the shift ignores the rest.
         (entry >> 16) as usize + field.wrapping_shr(entry >> 8) as usize
     }
