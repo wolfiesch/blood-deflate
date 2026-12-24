@@ -1,0 +1,364 @@
+//! Decoder state, format errors, history bounds and zlib compatibility.
+use blood_deflate::inflate::{Error, Inflater};
+use miniz_oxide::deflate::{compress_to_vec, compress_to_vec_zlib};
+use miniz_oxide::inflate::decompress_to_vec;
+
+fn encode(bytes: &[u8], zlib: bool, level: u8) -> Vec<u8> {
+    if zlib {
+        compress_to_vec_zlib(bytes, level)
+    } else {
+        compress_to_vec(bytes, level)
+    }
+}
+
+fn stream(encoded: &[u8], expected: &[u8], zlib: bool, widths: &[(usize, usize)]) {
+    let mut data = encoded.to_vec();
+    data.extend_from_slice(b"untouched");
+    let mut decoder = Inflater::new(zlib);
+    let mut result = Vec::new();
+    let mut scratch = [0u8; 1024];
+    for &(read, room) in widths.iter().cycle() {
+        let start = decoder.total_in() as usize;
+        let end = if decoder.can_read_without_input() {
+            start
+        } else {
+            (start + read).min(data.len())
+        };
+        let done = decoder
+            .decompress(&data[start..end], &mut scratch[..room])
+            .unwrap();
+        let consumed = decoder.total_in() as usize;
+        let written = decoder.total_out() as usize - result.len();
+        assert!((start..=end).contains(&consumed));
+        assert!(written <= room);
+        result.extend_from_slice(&scratch[..written]);
+        assert!(result.len() <= expected.len());
+        if done {
+            assert_eq!(consumed, encoded.len());
+            assert_eq!(result, expected);
+            assert!(decoder.can_read_without_input());
+            assert_eq!(decoder.decompress(&data[consumed..], &mut []), Ok(true));
+            assert_eq!(decoder.total_in() as usize, consumed);
+            return;
+        }
+        assert!(consumed > start || written > 0, "stalled: {decoder:?}");
+    }
+}
+
+#[test]
+fn miniz_arbitrary_splits_and_single_byte_buffers() {
+    let text = b"Bounded output history: abcabcabc. Partial codes and matches.\n".repeat(350);
+    let mut random = 0x37a2b947u32;
+    let widths: Vec<_> = (0..127)
+        .map(|_| {
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            (
+                1 + (random as usize % 97),
+                1 + ((random >> 8) as usize % 1024),
+            )
+        })
+        .collect();
+    for zlib in [false, true] {
+        for level in [0, 1, 6, 10] {
+            for bytes in [&b""[..], b"a", b"short string", &text] {
+                let encoded = encode(bytes, zlib, level);
+                stream(&encoded, bytes, zlib, &[(1, 1)]);
+                stream(&encoded, bytes, zlib, &widths);
+                stream(&encoded, bytes, zlib, &[(encoded.len() + 9, 7)]);
+            }
+        }
+    }
+}
+
+#[test]
+fn every_truncation_can_resume_and_reset() {
+    let bytes = b"the quick brown fox jumps over the lazy dog\n".repeat(50);
+    let mut decoder = Inflater::new(false);
+    let mut output = vec![0; bytes.len()];
+    for zlib in [true, false] {
+        let encoded = encode(&bytes, zlib, 6);
+        for cut in 0..encoded.len() {
+            decoder.reset(zlib);
+            assert_eq!(decoder.decompress(&encoded[..cut], &mut output), Ok(false));
+            let pos = decoder.total_out() as usize;
+            assert_eq!(&output[..pos], &bytes[..pos]);
+            assert_eq!(decoder.total_in() as usize, cut);
+            assert!(!decoder.can_read_without_input());
+            assert_eq!(decoder.decompress(&[], &mut output[pos..]), Ok(false));
+            assert_eq!(
+                decoder.decompress(&encoded[cut..], &mut output[pos..]),
+                Ok(true)
+            );
+            assert_eq!(output, bytes);
+            assert_eq!(decoder.total_out() as usize, bytes.len());
+            assert_eq!(decoder.total_in() as usize, encoded.len());
+        }
+    }
+}
+
+#[test]
+fn no_output_room_can_finish_or_leave_pending_output() {
+    let mut decoder = Inflater::new(false);
+    for zlib in [false, true] {
+        decoder.reset(zlib);
+        assert_eq!(decoder.decompress(&encode(b"", zlib, 6), &mut []), Ok(true));
+    }
+    decoder.reset(false);
+    // Fixed literal 'a', length 258, distance 1, end of block.
+    let mut bits = Stream::default();
+    bits.put(3, 3);
+    bits.code(0x30 + b'a' as u32, 8);
+    bits.code(0xc5, 8);
+    bits.code(0, 5);
+    bits.code(0, 7);
+    assert_eq!(decoder.decompress(&bits.data, &mut []), Ok(false));
+    assert!(decoder.can_read_without_input());
+    let mut output = [0; 259];
+    assert_eq!(decoder.decompress(&[], &mut output[..1]), Ok(false));
+    let start = decoder.total_in() as usize;
+    assert_eq!(
+        decoder.decompress(&bits.data[start..], &mut output[1..2]),
+        Ok(false)
+    );
+    assert!(decoder.can_read_without_input());
+    let start = decoder.total_in() as usize;
+    assert_eq!(decoder.decompress(&[], &mut output[2..]), Ok(false));
+    assert_eq!(output, [b'a'; 259]);
+    assert_eq!(decoder.decompress(&bits.data[start..], &mut []), Ok(true));
+}
+
+#[test]
+fn dictionary_id_is_big_endian_and_consumed_only_when_complete() {
+    let data = [0x78, 0x20, 0x12, 0x34, 0x56, 0x78, 0xff];
+    let mut decoder = Inflater::new(true);
+    for cut in 0..6 {
+        decoder.reset(true);
+        assert_eq!(decoder.decompress(&data[..cut], &mut []), Ok(false));
+        assert_eq!(decoder.total_in(), cut as u64);
+        assert_eq!(
+            decoder.decompress(&data[cut..], &mut []),
+            Err(Error::NeedDict(0x12345678))
+        );
+        assert_eq!(decoder.total_in(), 6);
+        assert_eq!(decoder.total_out(), 0);
+    }
+}
+
+#[test]
+fn checksum_error_reports_written_prefix_and_is_sticky() {
+    let bytes = vec![0xff; 70000];
+    let mut encoded = encode(&bytes, true, 6);
+    *encoded.last_mut().unwrap() ^= 1;
+    let size = encoded.len();
+    encoded.extend_from_slice(b"tail");
+    let mut decoder = Inflater::new(true);
+    let mut output = vec![0; bytes.len()];
+    assert_eq!(
+        decoder.decompress(&encoded, &mut output),
+        Err(Error::ChecksumMismatch)
+    );
+    assert_eq!(bytes, output);
+    assert_eq!(
+        decoder.decompress(b"tail", &mut output),
+        Err(Error::ChecksumMismatch)
+    );
+    assert_eq!(decoder.total_in(), size as u64);
+    assert_eq!(decoder.total_out(), bytes.len() as u64);
+    decoder.reset(false);
+    assert_eq!(decoder.decompress(&[3, 0], &mut []), Ok(true));
+    assert_eq!(decoder.total_out(), 0);
+}
+
+#[derive(Default)]
+struct Stream {
+    data: Vec<u8>,
+    bits: usize,
+}
+
+impl Stream {
+    fn put(&mut self, value: u32, width: usize) {
+        for shift in 0..width {
+            if self.bits.is_multiple_of(8) {
+                self.data.push(0);
+            }
+            *self.data.last_mut().unwrap() |= (((value >> shift) & 1) as u8) << (self.bits % 8);
+            self.bits += 1;
+        }
+    }
+
+    fn code(&mut self, value: u32, width: usize) {
+        self.put(value.reverse_bits() >> (32 - width), width);
+    }
+
+    fn stored(bytes: &[u8]) -> Self {
+        let len = bytes.len() as u16;
+        let mut data = vec![0]; // non-final, stored
+        data.extend_from_slice(&len.to_le_bytes());
+        data.extend_from_slice(&(!len).to_le_bytes());
+        data.extend_from_slice(bytes);
+        Self {
+            bits: data.len() * 8,
+            data,
+        }
+    }
+
+    // A complete four-bit precode spelling lengths 0..15 directly.
+    fn dynamic(&mut self, lit: &[u8], dist: &[u8]) {
+        self.put(5, 3);
+        self.put((lit.len() - 257) as u32, 5);
+        self.put((dist.len() - 1) as u32, 5);
+        self.put(15, 4);
+        for _ in 0..3 {
+            self.put(0, 3);
+        }
+        for _ in 0..16 {
+            self.put(4, 3);
+        }
+        for &width in lit.iter().chain(dist) {
+            self.code(width as u32, 4);
+        }
+    }
+}
+
+#[test]
+fn longest_codes_and_singleton_trees() {
+    let mut lit = [0; 258];
+    let mut dist = [0; 16];
+    for (i, width) in dist.iter_mut().enumerate() {
+        *width = (i + 1).min(15) as u8;
+    }
+    lit[..14].copy_from_slice(&dist[..14]);
+    lit[256..].fill(15);
+    let mut bits = Stream::stored(&[b'x'; 193]);
+    bits.dynamic(&lit, &dist);
+    bits.code(0x3ffe, 14); // literal 13
+    bits.code(0x7fff, 15); // length 3
+    bits.code(0x7fff, 15); // distance 193
+    bits.put(0, 6);
+    bits.code(0x7ffe, 15); // EOB
+    let mut expected = vec![b'x'; 193];
+    expected.extend_from_slice(b"\rxxx");
+    assert_eq!(decompress_to_vec(&bits.data).unwrap(), expected);
+    stream(&bits.data, &expected, false, &[(1, 1)]);
+    stream(&bits.data, &expected, false, &[(1000, 1024)]);
+
+    let mut bits = Stream::default();
+    let mut lit = [0; 257];
+    lit[256] = 1;
+    bits.dynamic(&lit, &[0]);
+    bits.code(0, 1);
+    stream(&bits.data, &[], false, &[(1, 1)]);
+}
+
+#[test]
+fn maximum_distance_wraps_history_across_blocks_and_calls() {
+    let mut expected: Vec<_> = (0..49000).map(|i| (i % 251) as u8).collect();
+    let mut bits = Stream::stored(&expected);
+    bits.put(3, 3);
+    for _ in 0..150 {
+        bits.code(0xc5, 8);
+        bits.code(29, 5);
+        bits.put(8191, 13);
+        let src = expected.len() - 32768;
+        expected.extend_from_within(src..src + 258);
+    }
+    bits.code(0, 7);
+    assert_eq!(decompress_to_vec(&bits.data).unwrap(), expected);
+    stream(
+        &bits.data,
+        &expected,
+        false,
+        &[(1023, 997), (9, 3), (300, 1000)],
+    );
+    let mut decoder = Inflater::new(false);
+    let mut output = vec![0; expected.len()];
+    assert_eq!(
+        decoder.decompress(&bits.data, &mut output[..49000]),
+        Ok(false)
+    );
+    let start = decoder.total_in() as usize;
+    assert_eq!(
+        decoder.decompress(&bits.data[start..], &mut output[49000..]),
+        Ok(true)
+    );
+    assert_eq!(output, expected);
+    // A zlib CINFO of zero advertises only 256 history bytes.
+    decoder.reset(true);
+    assert_eq!(decoder.decompress(&[0x08, 0x1d], &mut output), Ok(false));
+    assert_eq!(
+        decoder.decompress(&bits.data, &mut output),
+        Err(Error::Malformed)
+    );
+    assert_eq!(decoder.total_out(), 49000);
+
+    let mut compat = Inflater::new_compatible(true);
+    let mut wire = vec![0x08, 0x1d];
+    wire.extend_from_slice(&bits.data);
+    wire.extend_from_slice(&simd_adler32::adler32(&expected.as_slice()).to_be_bytes());
+    for _ in 0..2 {
+        output.fill(0);
+        assert_eq!(compat.decompress(&wire, &mut output), Ok(true));
+        assert_eq!(output, expected);
+        compat.reset(true);
+    }
+    *wire.last_mut().unwrap() ^= 1;
+    assert_eq!(
+        compat.decompress(&wire, &mut output),
+        Err(Error::ChecksumMismatch)
+    );
+    compat.reset(true);
+    assert_eq!(
+        compat.decompress(&[0x88, 0x1c], &mut output),
+        Err(Error::Malformed)
+    );
+}
+
+#[test]
+fn malformed_blocks_trees_and_distances_are_rejected() {
+    let mut decoder = Inflater::new(false);
+    let mut output = [0; 100];
+    for (zlib, input) in [
+        (true, &[0x78, 0][..]),    // bad FCHECK
+        (true, &[0x88, 0x1c]),     // CINFO too large
+        (false, &[7]),             // reserved block type
+        (false, &[1, 1, 0, 0, 0]), // invalid stored length complement
+        (false, &[0xfd, 0, 0]),    // invalid HLIT
+        (false, &[5, 0, 0, 0]),    // empty precode
+    ] {
+        decoder.reset(zlib);
+        assert_eq!(
+            decoder.decompress(input, &mut output),
+            Err(Error::Malformed)
+        );
+        assert_eq!(decoder.total_out(), 0);
+    }
+    for tree in [vec![0; 257], vec![1; 257], vec![10; 257]] {
+        let mut bits = Stream::default();
+        bits.dynamic(&tree, &[0]);
+        decoder.reset(false);
+        assert_eq!(
+            decoder.decompress(&bits.data, &mut output),
+            Err(Error::Malformed)
+        );
+    }
+    let mut bits = Stream::stored(b"abc");
+    bits.put(3, 3);
+    bits.code(1, 7); // length 3
+    bits.code(3, 5); // distance 4, only 3 bytes of history
+    decoder.reset(false);
+    assert_eq!(
+        decoder.decompress(&bits.data, &mut output),
+        Err(Error::Malformed)
+    );
+    assert_eq!(decoder.total_in(), bits.data.len() as u64);
+    assert_eq!(decoder.total_out(), 3);
+    assert_eq!(&output[..3], b"abc");
+    decoder.reset(false);
+    assert_eq!(
+        decoder.decompress(&bits.data[8..], &mut output),
+        Err(Error::Malformed)
+    );
+    assert_eq!(decoder.total_out(), 0);
+}

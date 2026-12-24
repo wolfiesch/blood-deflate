@@ -1,0 +1,130 @@
+//! Streaming encoder interoperability and progress under backpressure.
+use blood_deflate::{deflate, zlib, Encoder, Flush, Progress};
+use flate2::{Decompress, FlushDecompress, Status};
+
+fn push(e: &mut Encoder, mut data: &[u8], mode: Flush, width: usize, wire: &mut Vec<u8>) {
+    let mut buf = vec![0; width];
+    loop {
+        let p = e.compress(data, &mut buf, mode);
+        data = &data[p.consumed..];
+        wire.extend_from_slice(&buf[..p.written]);
+        assert_eq!(
+            p.done,
+            mode == Flush::Finish && data.is_empty() && !e.has_pending_output()
+        );
+        if data.is_empty() && !e.has_pending_output() {
+            break;
+        }
+        assert!(p.consumed + p.written > 0);
+    }
+    assert_eq!(
+        e.compress(&[], &mut buf, mode),
+        Progress {
+            done: mode == Flush::Finish,
+            ..Progress::default()
+        }
+    );
+}
+
+#[test]
+fn first_finish_matches_one_shot_even_with_one_byte_output() {
+    let input = b"abcabcdabcdef012345".repeat(16000);
+    for wrap in [false, true] {
+        let mut e = Encoder::new(wrap, 0);
+        for level in 0..=9 {
+            e.reset();
+            e.set_level(level);
+            for bytes in [&input[..], &[], b"a", b"abc", b"abcd"] {
+                e.reset();
+                assert_eq!(
+                    e.compress(bytes, &mut [], Flush::Finish),
+                    Progress::default()
+                );
+                let mut wire = Vec::new();
+                push(&mut e, bytes, Flush::Finish, 1, &mut wire);
+                let expected = if wrap {
+                    zlib(bytes, level)
+                } else {
+                    deflate(bytes, level)
+                };
+                assert!(
+                    wire == expected,
+                    "wrap={wrap} level={level} n={}",
+                    bytes.len()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn decoder_can_read_each_flush_and_restart_after_full() {
+    for wrap in [false, true] {
+        for level in 0..=9 {
+            let mut encoder = Encoder::new(wrap, level);
+            let mut decoder = Decompress::new(wrap);
+            let mut wire = Vec::new();
+            let mut expected = Vec::new();
+            let mut decoded = Vec::with_capacity(1 << 20);
+            let mut restart = (0, 0);
+            for (bytes, mode) in [
+                (vec![], Flush::Sync),
+                (b"abc".to_vec(), Flush::Partial),
+                (b"test".repeat(90), Flush::Partial),
+                (b"repeated!".repeat(5000), Flush::Sync),
+                (vec![1; 70001], Flush::Full),
+                (b"repeated!".repeat(1000), Flush::Finish),
+            ] {
+                expected.extend_from_slice(&bytes);
+                push(&mut encoder, &bytes, mode, 1, &mut wire);
+                let status = decoder
+                    .decompress_vec(
+                        &wire[decoder.total_in() as usize..],
+                        &mut decoded,
+                        FlushDecompress::None,
+                    )
+                    .unwrap();
+                assert_eq!(status == Status::StreamEnd, mode == Flush::Finish);
+                assert!(decoded == expected, "{mode:?}, level {level}, wrap {wrap}");
+                if matches!(mode, Flush::Sync | Flush::Full) {
+                    assert!(wire.ends_with(&[0, 0, 255, 255]));
+                }
+                if mode == Flush::Full {
+                    restart = (wire.len(), expected.len());
+                }
+            }
+            let suffix = miniz_oxide::inflate::decompress_to_vec(&wire[restart.0..]).unwrap();
+            assert_eq!(suffix, expected[restart.1..]);
+        }
+    }
+}
+
+#[test]
+fn chunked_stream_level_change_and_reset_with_pending_output() {
+    let input: Vec<_> = (0..820000u32)
+        .map(|i| (i.wrapping_mul(312357953) >> 19) as u8)
+        .collect();
+    for wrap in [false, true] {
+        for level in 0..=9 {
+            let mut e = Encoder::new(wrap, level);
+            let p = e.compress(&input[..5000], &mut [0; 1], Flush::Finish);
+            assert!(!p.done && e.has_pending_output());
+            e.reset();
+            let mut wire = Vec::new();
+            push(&mut e, &input[..7], Flush::None, 3, &mut wire);
+            push(&mut e, &input[7..550000], Flush::None, 19, &mut wire);
+            assert!(wire.len() > 2);
+            e.set_level(0);
+            push(&mut e, &input[550000..], Flush::Finish, 41, &mut wire);
+            let mut back = vec![0; input.len() + 1];
+            let mut d = Decompress::new(wrap);
+            assert_eq!(
+                d.decompress(&wire, &mut back, FlushDecompress::Finish)
+                    .unwrap(),
+                Status::StreamEnd
+            );
+            assert_eq!(d.total_in(), wire.len() as u64);
+            assert!(input == back[..d.total_out() as usize]);
+        }
+    }
+}

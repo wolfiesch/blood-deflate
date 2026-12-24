@@ -39,6 +39,7 @@ mod two;
 
 use common::BitWriter;
 use std::ops::Range;
+pub use stream::{Encoder, Flush, Progress};
 
 /// Reusable compression tables. Output never depends on what an earlier call left behind, so one
 /// `Deflater` per thread saves allocations and changes nothing else.
