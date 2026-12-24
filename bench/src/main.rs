@@ -58,7 +58,7 @@ fn miniz(level: i32) -> Codec {
 fn codecs(quick: bool) -> Vec<(String, Codec)> {
     let mut all: Vec<(String, Codec)> = Vec::new();
     let pick = |full: &[u32], few: &[u32]| if quick { few.to_vec() } else { full.to_vec() };
-    for l in pick(&[1, 2, 3, 4, 5, 6, 7, 8, 9], &[1, 3, 6, 9]) {
+    for l in pick(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10], &[1, 3, 6, 9]) {
         let mut e = blood_deflate::Deflater::new();
         all.push((
             format!("blood-deflate\t{l}"),
