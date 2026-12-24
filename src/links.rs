@@ -22,14 +22,15 @@ pub(crate) struct Links {
 
 impl Links {
     /// Lays out a table for `n` input bytes at `base`. Returns it with its total length.
-    pub(crate) fn new(n: usize, base: usize) -> (Self, usize) {
-        // Preserve the hash width, but do not allocate more position slots
-        // than the input can address. Keep whole rows for the planner.
+    /// `blood` keeps Blood's wider heads, which cost small inputs more to clear than they save.
+    pub(crate) fn new(n: usize, base: usize, blood: bool) -> (Self, usize) {
+        // Do not allocate more position slots than the input can address.
+        // Keep whole rows for the planner.
         let (head_len, places) = match n {
             0..=2_048 => (4_096, LINK_PART),
-            2_049..=4_096 => (16_384, LINK_PART),
-            4_097..=16_384 => (32_768, 16_384),
-            16_385..=32_768 => (65_536, 32_768),
+            2_049..=4_096 => (if blood { 16_384 } else { 4_096 }, LINK_PART),
+            4_097..=16_384 => (if blood { 32_768 } else { 16_384 }, 16_384),
+            16_385..=32_768 => (if blood { 65_536 } else { 32_768 }, 32_768),
             32_769..=262_144 => (65_536, 65_536),
             _ => (131_072, 65_536),
         };

@@ -74,8 +74,8 @@ pub(crate) fn deflate(
 ) {
     let n = data.len();
     let effort = Effort::new(level);
-    let (long, size) = Links::new(n, 0);
-    let mut chains = [long, Links::new(n, size).0];
+    let (long, size) = Links::new(n, 0, scratch.blood);
+    let mut chains = [long, Links::new(n, size, scratch.blood).0];
     let chains = &mut chains[..if level < 9 { 1 } else { 2 }];
     let need = size * chains.len();
     let reuse = scratch.links.len() >= need;

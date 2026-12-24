@@ -39,7 +39,7 @@ fn main() {
         for (blood, level) in [0, 2, 1, 3, 4, 6, 7, 8, 9, 10].into_iter().enumerate() {
             let (cases, dir) = (&cases, &args[1]);
             s.spawn(move || {
-                let mut encoder = blood_deflate::Deflater::new();
+                let mut encoder = blood_deflate::Deflater::matching_blood();
                 let (mut out, mut sizes) = (Vec::new(), String::new());
                 for case in cases {
                     let before = out.len();

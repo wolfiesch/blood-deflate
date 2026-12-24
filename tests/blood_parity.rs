@@ -1,5 +1,5 @@
-//! Every setting of the Blood encoder is a level here under another number. Its output must equal
-//! Blood's, byte for byte, and must decode.
+//! Every setting of the Blood encoder is a level of [`Deflater::matching_blood`] under another
+//! number. Its output must equal Blood's, byte for byte, and must decode.
 
 mod corpus;
 
@@ -154,7 +154,7 @@ fn check(blood: u8) {
     let level = OURS[usize::from(blood)];
     let cases = corpus::all();
     // One encoder for the whole corpus: stale tables from another input must never show.
-    let mut encoder = Deflater::new();
+    let mut encoder = Deflater::matching_blood();
     let mut stream = Vec::new();
     let mut decoded = Vec::new();
     for (kind, want) in BLOOD {
@@ -191,6 +191,28 @@ macro_rules! levels {
 levels! {
     blood_0 0 blood_1 1 blood_2 2 blood_3 3 blood_4 4
     blood_5 5 blood_6 6 blood_7 7 blood_8 8 blood_9 9
+}
+
+#[test]
+fn the_default_encoder_decodes_at_every_level() {
+    let cases = corpus::all();
+    let mut encoder = Deflater::new();
+    let mut stream = Vec::new();
+    let mut decoded = Vec::new();
+    for level in 0..=10 {
+        for (name, data) in &cases {
+            stream.clear();
+            encoder.deflate(data, level, &mut stream);
+            decoded.clear();
+            flate2::read::DeflateDecoder::new(&stream[..])
+                .read_to_end(&mut decoded)
+                .unwrap_or_else(|e| panic!("level {level}, {name}: {e}"));
+            assert!(
+                decoded == *data,
+                "level {level}, {name}: decodes to other bytes"
+            );
+        }
+    }
 }
 
 #[test]

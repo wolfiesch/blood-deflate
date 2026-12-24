@@ -28,7 +28,7 @@ fn main() {
     let word = |i: usize| u64::from_le_bytes(pack[i * 8..][..8].try_into().unwrap()) as usize;
     let count = word(0);
     // Like the Blood program: one reused encoder and one output buffer with room for everything.
-    let mut encoder = blood_deflate::Deflater::new();
+    let mut encoder = blood_deflate::Deflater::matching_blood();
     let mut out = Vec::with_capacity(pack.len());
     for _ in 0..rounds {
         out.clear();

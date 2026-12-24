@@ -24,8 +24,8 @@ pub(crate) fn deflate(
     };
     let n = data.len();
     let size = n.min(2 * WINDOW);
-    let (mut long, long_len) = Links::new(size, 0);
-    let (mut short, short_len) = Links::new(size, long_len);
+    let (mut long, long_len) = Links::new(size, 0, scratch.blood);
+    let (mut short, short_len) = Links::new(size, long_len, scratch.blood);
     let need = long_len + short_len;
     let reused = scratch.links.len() >= need;
     let links = sized(&mut scratch.links, need);

@@ -61,6 +61,15 @@ impl Deflater {
         Self::default()
     }
 
+    /// An encoder whose [`deflate`](Self::deflate) output matches Blood v0.0.22 byte for byte.
+    /// Blood's levels 0 to 9 are levels 0, 2, 1, 3, 4, 6, 7, 8, 9 and 10 here. Prefer
+    /// [`new`](Self::new) otherwise: it is usually faster or smaller.
+    pub fn matching_blood() -> Self {
+        let mut deflater = Self::default();
+        deflater.scratch.blood = true;
+        deflater
+    }
+
     /// Appends a raw DEFLATE stream. Level 0 stores, 1 and 2 favor speed, 10 favors size.
     /// Levels above 10 act as 10.
     pub fn deflate(&mut self, input: &[u8], level: u8, out: &mut Vec<u8>) {
@@ -128,6 +137,8 @@ pub fn zlib(input: &[u8], level: u8) -> Vec<u8> {
 /// reads before writing them.
 #[derive(Default)]
 pub(crate) struct Scratch {
+    /// Keep Blood's table sizes and hash key lengths, and so its exact output.
+    pub(crate) blood: bool,
     /// Bytes before the current chunk available for matches, never for emission.
     pub(crate) prefix: usize,
     /// The hash key setting levels 1 to 3 had adapted to when the previous chunk ended.
