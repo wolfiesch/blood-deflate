@@ -82,7 +82,7 @@ impl Deflater {
         let start = self.scratch.prefix;
         let n = input.len() - start;
         if level == 0 {
-            out.reserve(n + n.div_ceil(common::MAX_STORED).max(1) * 5);
+            out.reserve(n + (n / common::MAX_STORED + 1) * 5);
             huff::emit_stored_multi(w, out, input, start, input.len(), true);
         } else if n < 3 || (n == 3 && start == 0) {
             small::tiny(w, out, &input[start..]);

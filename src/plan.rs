@@ -700,7 +700,7 @@ impl Output<'_> {
         }
         stream.write_all(self.slab, self.w, self.out, self.data, from, false);
         let span = end - from;
-        self.out.reserve(span + span.div_ceil(MAX_STORED) * 5 + 1);
+        self.out.reserve(span + (span / MAX_STORED + 1) * 5 + 1);
         emit_stored_multi(
             self.w,
             self.out,
