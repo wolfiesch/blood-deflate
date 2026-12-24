@@ -43,7 +43,7 @@ for part in parts {
 
 ## Limits
 
-- Streaming compression starts a fresh match search every 256 KiB and at explicit flushes. This can cost compression ratio. A single initial `Finish` uses the one-shot parser and may buffer the entire compressed result.
+- Streaming compression buffers up to 256 KiB of new input and retains 32 KiB of history across chunks, `Partial` and `Sync`. `Full` clears that history. A single initial `Finish` uses the one-shot parser and may buffer the entire compressed result.
 - No gzip wrapper or preset dictionary support.
 - For smaller output, also try libdeflate levels 10 to 12 and zenflate's higher efforts.
 

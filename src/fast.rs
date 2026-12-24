@@ -65,11 +65,15 @@ fn encode<const N: usize, const WIDE: bool>(
     };
     let table: &mut [u32; N] = table.try_into().unwrap();
     slab[cap..cap + SYM_STRIDE].fill(0);
-    let mut ts = TokStream::new(0, cap, cap, apart, marks);
+    let start = scratch.prefix;
+    let mut ts = TokStream::new(start, 0, cap, cap, apart, marks);
     let end = data.len() - if WIDE { ENC_TAIL_32 } else { ENC_TAIL };
     let mut klen = 5;
     let mut key = hash_factor(klen);
-    let (mut at, mut since, mut tokens) = (0, 0, 0);
+    for pos in 0..start {
+        note(table, load_u64(data, pos), key, pos);
+    }
+    let (mut at, mut since, mut tokens) = (start, start, 0);
     let mut rate = 0;
     let mut sparse = false;
     while at < end {

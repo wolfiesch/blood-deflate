@@ -15,26 +15,57 @@ pub(crate) fn tiny(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
     w.put(out, 0, 7);
 }
 
-pub(crate) fn small(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
-    if input.len() <= 256 {
-        encode::<256>(w, out, input);
+pub(crate) fn small(
+    w: &mut BitWriter,
+    out: &mut Vec<u8>,
+    input: &[u8],
+    scratch: &mut crate::Scratch,
+) {
+    if scratch.prefix > 0 {
+        // Prefix plus payload fits u16, even with a full 32 KiB dictionary.
+        let slots = input.len().next_power_of_two();
+        let links = crate::sized(&mut scratch.links, slots + input.len());
+        let (head, prev) = links.split_at_mut(slots);
+        head.fill(u16::MAX);
+        encode::<1_024>(w, out, input, scratch.prefix, Chains { head, prev });
+    } else if input.len() <= 256 {
+        encode::<256>(
+            w,
+            out,
+            input,
+            0,
+            Chains {
+                head: &mut [u16::MAX; 256],
+                prev: &mut [0; 256],
+            },
+        );
     } else {
-        encode::<1_024>(w, out, input);
+        encode::<1_024>(
+            w,
+            out,
+            input,
+            0,
+            Chains {
+                head: &mut [u16::MAX; 1024],
+                prev: &mut [0; 1024],
+            },
+        );
     }
 }
 
-struct Chains<const N: usize> {
-    head: [u16; N],
-    prev: [u16; N],
+struct Chains<'a> {
+    head: &'a mut [u16],
+    prev: &'a mut [u16],
 }
 
-impl<const N: usize> Chains<N> {
+impl Chains<'_> {
     #[inline]
     fn insert(&mut self, input: &[u8], at: usize) {
         let &[a, b, c] = input[at..].first_chunk().unwrap();
         let word = u64::from(u32::from_le_bytes([a, b, c, 0]));
-        let hash = word.wrapping_mul(hash_factor(3)) >> (64 - N.trailing_zeros());
-        let slot = &mut self.head[hash as usize & (N - 1)];
+        let slots = self.head.len();
+        let hash = word.wrapping_mul(hash_factor(3)) >> (64 - slots.trailing_zeros());
+        let slot = &mut self.head[hash as usize & (slots - 1)];
         self.prev[at] = *slot;
         *slot = at as u16;
     }
@@ -49,6 +80,9 @@ impl<const N: usize> Chains<N> {
                 break;
             }
             let from = usize::from(link);
+            if at - from > crate::common::WINDOW {
+                break;
+            }
             if input[from + best] == input[at + best] && input[from..from + 3] == input[at..at + 3]
             {
                 let len = extend_match(input, at, from, 3, max);
@@ -66,17 +100,22 @@ impl<const N: usize> Chains<N> {
     }
 }
 
-fn encode<const N: usize>(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
-    let mut chains = Chains {
-        head: [u16::MAX; N],
-        prev: [u16::MAX; N],
-    };
+fn encode<const N: usize>(
+    w: &mut BitWriter,
+    out: &mut Vec<u8>,
+    input: &[u8],
+    start: usize,
+    mut chains: Chains<'_>,
+) {
+    for pos in 0..start {
+        chains.insert(input, pos);
+    }
     let mut tokens = [0; N];
     let mut lit = [0; 286];
     let mut dist = [0; 30];
     lit[256] = 1;
     let mut count = 0;
-    let mut at = 0;
+    let mut at = start;
     let end = input.len() - 2;
     while at < end {
         chains.insert(input, at);
@@ -125,7 +164,7 @@ fn encode<const N: usize>(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
         w,
         out,
         input,
-        0,
+        start,
         input.len(),
         true,
         &tokens[..count],

@@ -63,16 +63,17 @@ impl Deflater {
     }
 
     fn blocks(&mut self, w: &mut BitWriter, input: &[u8], level: u8, out: &mut Vec<u8>) {
-        let n = input.len();
+        let start = self.scratch.prefix;
+        let n = input.len() - start;
         if level == 0 {
             out.reserve(n + n.div_ceil(common::MAX_STORED).max(1) * 5);
-            huff::emit_stored_multi(w, out, input, 0, n, true);
-        } else if n < 4 {
-            small::tiny(w, out, input);
+            huff::emit_stored_multi(w, out, input, start, input.len(), true);
+        } else if n < 3 || (n == 3 && start == 0) {
+            small::tiny(w, out, &input[start..]);
         } else {
             out.reserve(n / 2 + 64);
             match (n, level) {
-                (..=1_024, _) => small::small(w, out, input),
+                (..=1_024, _) => small::small(w, out, input, &mut self.scratch),
                 (_, 1 | 2) => fast::deflate(w, out, input, level, &mut self.scratch),
                 (_, 3) => two::deflate(w, out, input, &mut self.scratch),
                 (_, 4 | 5) => lazy::deflate(w, out, input, level, &mut self.scratch),
@@ -119,6 +120,8 @@ pub fn zlib(input: &[u8], level: u8) -> Vec<u8> {
 /// reads before writing them.
 #[derive(Default)]
 pub(crate) struct Scratch {
+    /// Bytes before the current chunk available for matches, never for emission.
+    pub(crate) prefix: usize,
     /// Hash chains, levels 4 to 9.
     pub(crate) links: Vec<u16>,
     /// Tokens, histogram snapshots and the fast levels' hash tables.

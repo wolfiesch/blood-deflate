@@ -100,6 +100,64 @@ fn decoder_can_read_each_flush_and_restart_after_full() {
 }
 
 #[test]
+fn partial_and_sync_reuse_history_but_full_forgets() {
+    let bytes: Vec<_> = (0..=255).collect();
+    for level in 1..=9 {
+        for mode in [Flush::Partial, Flush::Sync, Flush::Full] {
+            let mut encoder = Encoder::new(false, level);
+            let mut wire = Vec::new();
+            push(&mut encoder, &bytes, mode, 11, &mut wire);
+            push(&mut encoder, &bytes, Flush::Finish, 1, &mut wire);
+            assert_eq!(
+                miniz_oxide::inflate::decompress_to_vec(&wire).unwrap(),
+                bytes.repeat(2)
+            );
+            if mode == Flush::Full {
+                assert_eq!(wire.len(), 527);
+            } else {
+                assert!(wire.len() < 300);
+            }
+            if mode == Flush::Partial {
+                assert_eq!((wire[261], wire[262] & 7), (2, 4));
+            }
+        }
+    }
+}
+
+#[test]
+fn matches_across_unaligned_and_automatic_boundaries() {
+    let mut state = 1234567u32;
+    let random: Vec<_> = (0..262144)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state as u8
+        })
+        .collect();
+    for level in 1..=9 {
+        for n in [4095, 4096, 4097, 32767, 32768, 32769, 262144] {
+            let mut encoder = Encoder::new(true, level);
+            let mut wire = Vec::new();
+            let mode = if n == 262144 {
+                Flush::None
+            } else {
+                Flush::Sync
+            };
+            push(&mut encoder, &random[..n], mode, 29, &mut wire);
+            let before = wire.len();
+            let offset = n.saturating_sub(32768);
+            let mut tail = vec![37, 12, 9];
+            tail.extend_from_slice(&random[offset + 3..offset + 3003]);
+            push(&mut encoder, &tail, Flush::Finish, 7, &mut wire);
+            let back = miniz_oxide::inflate::decompress_to_vec_zlib(&wire).unwrap();
+            assert!(back[..n] == random[..n] && back[n..] == tail);
+            assert!(wire.len() - before < 1000, "level {level}, n {n}");
+        }
+    }
+}
+
+#[test]
 fn chunked_stream_level_change_and_reset_with_pending_output() {
     let input: Vec<_> = (0..820000u32)
         .map(|i| (i.wrapping_mul(312357953) >> 19) as u8)

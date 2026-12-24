@@ -97,7 +97,7 @@ pub(crate) fn deflate(
         w,
         out,
         slab,
-        stream: TokStream::new(0, cap, rows, effort.apart, marks),
+        stream: TokStream::new(scratch.prefix, 0, cap, rows, effort.apart, marks),
     };
     let mut counts = Counts::new(data);
     scratch.table.resize(PLAN_TABLE, PLAN_NEVER);
@@ -110,7 +110,7 @@ pub(crate) fn deflate(
         dirty = PLAN_HERE..PLAN_HERE;
     }
 
-    let (mut from, mut at, mut incompressible) = (0, 0, 0usize);
+    let (mut from, mut at, mut incompressible) = (scratch.prefix, scratch.prefix, 0usize);
     let mut dear = true;
     while from < n {
         let left = n - from;
@@ -121,7 +121,14 @@ pub(crate) fn deflate(
             }
             break;
         }
-        let run = uniform_run(data, from);
+        // A dictionary can end partway through a link row. Finish that row
+        // before using paths that advance in whole rows.
+        let row_left = LINK_PART - (from & (LINK_PART - 1));
+        let run = if row_left == LINK_PART {
+            uniform_run(data, from)
+        } else {
+            None
+        };
         if run.is_none()
             && incompressible >= 8
             && from >= PLAN_HERE
@@ -165,7 +172,7 @@ pub(crate) fn deflate(
             at = end;
             incompressible = 0;
         } else {
-            let len = left.min(LINK_PART);
+            let len = left.min(row_left);
             let end = from + len;
             let to = end.min(n - 8);
             for (chain, key) in chains.iter_mut().zip(keys) {

@@ -33,10 +33,13 @@ pub(crate) fn deflate(
     let cap = n.min(61 * ENC_STRETCH) + 2 * ENC_STRETCH;
     let slab = sized(&mut scratch.slab, cap + marks * SYM_STRIDE);
     slab[cap..cap + SYM_STRIDE].fill(0);
-    let mut ts = TokStream::new(0, cap, cap, apart, marks);
+    let mut at = scratch.prefix;
+    let mut ts = TokStream::new(at, 0, cap, cap, apart, marks);
     let mut counts = Counts::new(data);
-    ts.literal(slab, data[0]);
-    let mut at = 1;
+    if at == 0 {
+        ts.literal(slab, data[0]);
+        at = 1;
+    }
     let mut linked = 0;
     let mut turn = 0usize;
     let mut dear = true;

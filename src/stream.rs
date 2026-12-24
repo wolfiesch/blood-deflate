@@ -30,8 +30,8 @@ pub struct Progress {
     pub done: bool,
 }
 
-/// A streaming encoder. Each 256 KiB chunk and explicit flush starts a fresh
-/// match search. The bit stream and zlib checksum span all chunks.
+/// A streaming encoder. Each 256 KiB chunk and non-final flush retains the
+/// most recent 32 KiB for matches, except for [`Flush::Full`].
 /// Supplying everything in the first `Finish` call uses the one-shot parser
 /// on the entire slice, so pending output in that case can scale with the input.
 pub struct Encoder {
@@ -71,6 +71,7 @@ impl Encoder {
         self.adler.reset();
         self.bits = BitWriter::default();
         self.staged.clear();
+        self.deflater.scratch.prefix = 0;
         self.pending.clear();
         self.sent = 0;
     }
@@ -119,10 +120,11 @@ impl Encoder {
                 }
                 self.started = true;
             }
+            let prefix = self.deflater.scratch.prefix;
             let take = if direct_finish {
                 rest.len()
             } else {
-                rest.len().min(CHUNK - self.staged.len())
+                rest.len().min(CHUNK - (self.staged.len() - prefix))
             };
             let part = &rest[..take];
             p.consumed += take;
@@ -133,13 +135,20 @@ impl Encoder {
             };
             if self.staged.is_empty() && (take == CHUNK || self.last != Flush::None) {
                 self.encode(part);
+                let keep = self.keep(part.len());
+                self.staged.extend_from_slice(&part[part.len() - keep..]);
+                self.deflater.scratch.prefix = keep;
             } else {
                 self.staged.extend_from_slice(part);
-                if self.staged.len() == CHUNK || self.last != Flush::None {
+                if self.staged.len() == prefix + CHUNK || self.last != Flush::None {
                     let mut staged = std::mem::take(&mut self.staged);
                     self.encode(&staged);
-                    staged.clear();
+                    let keep = self.keep(staged.len());
+                    let start = staged.len() - keep;
+                    staged.copy_within(start.., 0);
+                    staged.truncate(keep);
                     self.staged = staged;
+                    self.deflater.scratch.prefix = keep;
                 }
             }
         }
@@ -147,14 +156,22 @@ impl Encoder {
         p
     }
 
+    fn keep(&self, len: usize) -> usize {
+        match self.last {
+            Flush::Finish | Flush::Full => 0,
+            _ => len.min(crate::common::WINDOW),
+        }
+    }
+
     fn encode(&mut self, bytes: &[u8]) {
         let w = &mut self.bits;
         let out = &mut self.pending;
         w.more = self.last != Flush::Finish;
+        let start = self.deflater.scratch.prefix;
         if self.zlib {
-            self.adler.write(bytes);
+            self.adler.write(&bytes[start..]);
         }
-        if !bytes.is_empty() || !w.more {
+        if bytes.len() > start || !w.more {
             self.deflater.blocks(w, bytes, self.level, out);
         }
         match self.last {

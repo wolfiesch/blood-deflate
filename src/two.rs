@@ -69,7 +69,8 @@ fn encode<const N: usize>(
     short.fill(0);
     long.fill(0);
     slab[cap..cap + SYM_STRIDE].fill(0);
-    let mut ts = TokStream::new(0, cap, cap, 2_048, MARKS);
+    let start = scratch.prefix;
+    let mut ts = TokStream::new(start, 0, cap, cap, 2_048, MARKS);
     let mut class = 1;
     let mut short = Table {
         slots: short,
@@ -79,7 +80,12 @@ fn encode<const N: usize>(
         slots: long,
         factor: hash_factor(7),
     };
-    let (mut at, mut since, mut tokens) = (0, 0, 0);
+    for pos in 0..start {
+        let word = load_u64(data, pos);
+        short.note(word, pos);
+        long.note(word, pos);
+    }
+    let (mut at, mut since, mut tokens) = (start, start, 0);
     while n - at > ENC_TAIL {
         if at - since >= WINDOW {
             let new_class = next_class(class, tokens * 256 / (at - since));

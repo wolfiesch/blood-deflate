@@ -34,14 +34,17 @@ pub(crate) struct TokStream {
 
 impl TokStream {
     pub(crate) fn new(
+        from: usize,
         tok_off: usize,
         cap: usize,
         rows_off: usize,
         apart: usize,
         max_marks: usize,
     ) -> Self {
+        let mut mark_byte = [0; 256];
+        mark_byte[0] = from;
         Self {
-            from: 0,
+            from,
             count: 0,
             cap,
             tok_off,
@@ -51,7 +54,7 @@ impl TokStream {
             max_marks,
             seen: [0; SYM_STRIDE],
             mark_tok: [0; 256],
-            mark_byte: [0; 256],
+            mark_byte,
             plan: BlockPlan::new(),
         }
     }
