@@ -315,6 +315,108 @@ fn maximum_distance_wraps_history_across_blocks_and_calls() {
     );
 }
 
+fn canonical(widths: &[u8]) -> Vec<u32> {
+    let mut codes = vec![0; widths.len()];
+    let mut next = 0;
+    for width in 1..=15 {
+        next <<= 1;
+        for (code, _) in codes.iter_mut().zip(widths).filter(|(_, &w)| w == width) {
+            *code = next;
+            next += 1;
+        }
+    }
+    codes
+}
+
+/// Matches may reach exactly as far as the zlib header's window, in every kind
+/// of block and however the stream is split.
+#[test]
+fn matches_reach_exactly_the_advertised_window() {
+    let mut fixed = (vec![8; 288], vec![5; 32]);
+    fixed.0[144..256].fill(9);
+    fixed.0[256..280].fill(7);
+    let mut dynamic = (vec![8; 286], vec![5; 30]);
+    dynamic.0[..60].fill(9);
+    dynamic.1[..2].fill(4);
+
+    let mut decoder = Inflater::new(true);
+    for log in 8..=15 {
+        let window = 1usize << log;
+        for (is_fixed, (lit, dist)) in [(true, &fixed), (false, &dynamic)] {
+            for distance in [window - 1, window, window + 1] {
+                if distance > 32768 {
+                    continue; // DEFLATE cannot express it.
+                }
+                let mut expected: Vec<_> = (0..window + 50).map(|i| (i % 251) as u8).collect();
+                let mut bits = Stream::stored(&expected);
+                if is_fixed {
+                    bits.put(3, 3);
+                } else {
+                    bits.dynamic(lit, dist);
+                }
+                let (codes, reaches) = (canonical(lit), canonical(dist));
+                let literals = |bits: &mut Stream, expected: &mut Vec<u8>| {
+                    for byte in 0..40 {
+                        bits.code(codes[byte], lit[byte].into());
+                        expected.push(byte as u8);
+                    }
+                };
+                literals(&mut bits, &mut expected);
+                let before = expected.len();
+                bits.code(codes[285], lit[285].into());
+                let high = (distance - 1).ilog2();
+                let symbol = 2 * high as usize + ((distance - 1) >> (high - 1) & 1);
+                bits.code(reaches[symbol], dist[symbol].into());
+                bits.put(
+                    (distance - 1) as u32 & ((1 << (high - 1)) - 1),
+                    high as usize - 1,
+                );
+                expected
+                    .extend_from_within(before - distance..before - distance + 258.min(distance));
+                while expected.len() < before + 258 {
+                    expected.push(expected[expected.len() - distance]);
+                }
+                literals(&mut bits, &mut expected);
+                bits.code(codes[256], lit[256].into());
+
+                let cmf = (log - 8) << 4 | 8u32;
+                let mut wire = vec![cmf as u8, ((31 - cmf * 256 % 31) % 31) as u8];
+                wire.extend_from_slice(&bits.data);
+                wire.extend_from_slice(&simd_adler32::adler32(&expected.as_slice()).to_be_bytes());
+
+                for (read, room) in [
+                    (usize::MAX, usize::MAX),
+                    (usize::MAX, 9000),
+                    (1, 1),
+                    (700, 301),
+                ] {
+                    decoder.reset(true);
+                    let mut output = vec![0; 80000];
+                    let result = loop {
+                        let from = decoder.total_in() as usize;
+                        let to = decoder.total_out() as usize;
+                        let input = &wire[from..wire.len().min(from.saturating_add(read))];
+                        let end = output.len().min(to.saturating_add(room));
+                        match decoder.decompress(input, &mut output[to..end]) {
+                            Ok(false) => continue,
+                            other => break other,
+                        }
+                    };
+                    let case = (window, is_fixed, distance, read, room);
+                    let done = decoder.total_out() as usize;
+                    if distance <= window {
+                        assert_eq!(result, Ok(true), "{case:?}");
+                        assert!(output[..done] == expected[..], "{case:?}");
+                    } else {
+                        assert_eq!(result, Err(Error::Malformed), "{case:?}");
+                        assert!(output[..done] == expected[..before], "{case:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn malformed_blocks_trees_and_distances_are_rejected() {
     let mut decoder = Inflater::new(false);

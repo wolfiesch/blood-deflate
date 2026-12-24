@@ -76,8 +76,6 @@ pub(crate) fn copy_past(past: &[u8], out: &mut [u8], at: usize, distance: usize,
 /// after the longest match: copy in chunks and let the last run past the end.
 #[inline(always)]
 pub(crate) fn copy_roomy(out: &mut [u8], at: usize, distance: usize, length: usize) {
-    // A no-op that, with this span, shows the compiler all copies are in bounds.
-    let length = length.min(LONGEST);
     let span = &mut out[at - distance..at + LONGEST + SLACK];
     if distance < 8 {
         return repeat(span, distance, length);
@@ -87,17 +85,17 @@ pub(crate) fn copy_roomy(out: &mut [u8], at: usize, distance: usize, length: usi
     for i in (0..40).step_by(8) {
         copy_chunk::<8>(span, i, distance);
     }
+    if length <= 40 {
+        return;
+    }
+    // A no-op that, with this span, shows the compiler all copies are in bounds.
+    let length = length.min(LONGEST);
     let mut i = 40;
-    if distance >= 32 {
-        while i < length {
-            copy_chunk::<32>(span, i, distance);
-            i += 32;
+    while i < length {
+        for k in (0..40).step_by(8) {
+            copy_chunk::<8>(span, i + k, distance);
         }
-    } else {
-        while i < length {
-            copy_chunk::<8>(span, i, distance);
-            i += 8;
-        }
+        i += 40;
     }
 }
 

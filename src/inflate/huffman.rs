@@ -222,13 +222,27 @@ impl Tables {
         self.dist.build(widths, &PRECODE, false, false)
     }
 
-    pub(crate) fn codes(&mut self, lit: &[u8], dist: &[u8]) -> Result<(), Error> {
+    /// Distances beyond `window`, a power of two from 256 to 32768, decode as
+    /// invalid. Two distance codes span each power of two, so the window falls
+    /// between two codes and matches need no check of their own.
+    pub(crate) fn codes(&mut self, lit: &[u8], dist: &[u8], window: usize) -> Result<(), Error> {
         self.lit.build(lit, &LITERALS, true, false)?;
-        self.dist.build(dist, &DISTANCES, true, true)
+        let mut distances = DISTANCES;
+        distances[2 * window.ilog2() as usize..].fill(SPECIAL);
+        self.dist.build(dist, &distances, true, true)
+    }
+
+    /// The fixed codes for a window smaller than `FIXED` allows.
+    pub(crate) fn fixed(&mut self, window: usize) -> Result<(), Error> {
+        let mut lit = [8; 288];
+        lit[144..256].fill(9);
+        lit[256..280].fill(7);
+        self.codes(&lit, &[5; 32], window)
     }
 }
 
-/// Tables for the fixed codes. Each fits the index, so there are no subtables.
+/// Tables for the fixed codes and the largest window. Each fits the index, so
+/// there are no subtables.
 pub(crate) static FIXED: Tables = {
     let mut lit = [0; 4096];
     let mut i = 0;
@@ -265,18 +279,26 @@ pub(crate) static FIXED: Tables = {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Bits {
     pub(crate) word: u64,
-    pub(crate) count: u8,
+    /// Only the low byte counts. The rest is garbage left by subtracting whole
+    /// table entries, which avoids arithmetic on part of a register.
+    count: u32,
 }
 
 impl Bits {
+    /// How many bits are held.
+    #[inline(always)]
+    pub(crate) fn held(&self) -> u32 {
+        u32::from(self.count as u8)
+    }
+
     /// Hold at least 56 bits, or everything left in the input.
     #[inline(always)]
     pub(crate) fn fill(&mut self, input: &mut &[u8]) {
         if input.len() >= 8 {
             let next = input[..8].try_into().expect("length is 8");
-            self.word |= u64::from_le_bytes(next) << self.count;
+            self.word |= u64::from_le_bytes(next).wrapping_shl(self.count);
             // At most 63 are held, so this skips 0 to 7 bytes.
-            *input = &input[((63 ^ self.count) as usize / 8) & 7..];
+            *input = &input[(!self.count >> 3 & 7) as usize..];
             self.count |= 56;
         } else {
             self.fill_slowly(input);
@@ -285,6 +307,7 @@ impl Bits {
 
     #[cold]
     fn fill_slowly(&mut self, input: &mut &[u8]) {
+        self.count = self.held();
         while self.count < 56 {
             let Some((&byte, rest)) = input.split_first() else {
                 return;
@@ -300,7 +323,7 @@ impl Bits {
     pub(crate) fn consume(&mut self, entry: u32) {
         // The low byte is below 64, so the shift ignores the rest of the entry.
         self.word = self.word.wrapping_shr(entry);
-        self.count = self.count.wrapping_sub(entry as u8);
+        self.count = self.count.wrapping_sub(entry);
     }
 
     /// Base plus extra bits of a length, distance or precode entry, then drop them.
@@ -308,13 +331,14 @@ impl Bits {
     pub(crate) fn value(&mut self, entry: u32) -> usize {
         let field = self.word & ((1 << (entry & 0x3f)) - 1);
         self.consume(entry);
-        (entry >> 16) as usize + (field >> (entry >> 8 & 15)) as usize
+        // The flags above the width are clear here, and the shift ignores the rest.
+        (entry >> 16) as usize + field.wrapping_shr(entry >> 8) as usize
     }
 
     pub(crate) fn read(&mut self, input: &mut &[u8], width: u32) -> Option<u32> {
-        if u32::from(self.count) < width {
+        if self.held() < width {
             self.fill(input);
-            if u32::from(self.count) < width {
+            if self.held() < width {
                 return None;
             }
         }
@@ -332,10 +356,10 @@ impl Bits {
         table: &Table<ROOT, SIZE>,
     ) -> Option<u32> {
         let mut entry = table.resolve(table.root(self.word), self.word);
-        if self.count < entry as u8 {
+        if self.held() < entry & 0xff {
             self.fill(input);
             entry = table.resolve(table.root(self.word), self.word);
-            if self.count < entry as u8 {
+            if self.held() < entry & 0xff {
                 return None;
             }
         }
@@ -344,13 +368,13 @@ impl Bits {
 
     /// Discard the padding before a byte boundary.
     pub(crate) fn align(&mut self) {
-        self.consume(u32::from(self.count % 8));
+        self.consume(self.count % 8);
     }
 
     /// Release whole unread bytes, at most `fetched`, and return how many.
     pub(crate) fn unread(&mut self, fetched: usize) -> usize {
-        let bytes = (self.count as usize / 8).min(fetched);
-        self.count -= bytes as u8 * 8;
+        let bytes = (self.held() as usize / 8).min(fetched);
+        self.count = self.held() - bytes as u32 * 8;
         self.word &= (1 << self.count) - 1;
         bytes
     }

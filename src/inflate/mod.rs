@@ -120,12 +120,12 @@ impl Dynamic {
         Ok(())
     }
 
-    fn finish(&mut self) -> Result<State, Error> {
+    fn finish(&mut self, window: usize) -> Result<State, Error> {
         if self.lengths[256] == 0 {
             return Err(Error::Malformed);
         }
         let (lit, dist) = self.lengths[..self.total].split_at(self.lit_count);
-        self.tables.codes(lit, dist)?;
+        self.tables.codes(lit, dist, window)?;
         Ok(State::Codes)
     }
 }
@@ -356,7 +356,13 @@ impl Decoder {
                             self.bits.align();
                             State::StoredHeader
                         }
-                        1 => State::Codes,
+                        1 => {
+                            if self.window < WINDOW {
+                                self.dynamic.tables.fixed(self.window)?;
+                                self.fixed = false;
+                            }
+                            State::Codes
+                        }
                         2 => State::DynamicHeader,
                         _ => return Err(Error::Malformed),
                     }
@@ -418,7 +424,7 @@ impl Decoder {
                         let extra = self.bits.value(entry) - symbol;
                         d.append(symbol, extra)?;
                     }
-                    d.finish()?
+                    d.finish(self.window)?
                 }
                 State::Codes => {
                     let tables = if self.fixed {
@@ -428,9 +434,9 @@ impl Decoder {
                     };
                     // Most of the buffer first, then up to its last few bytes.
                     let bits = &mut self.bits;
-                    let mut next = codes::<false>(bits, input, out, tables, self.window)?;
+                    let mut next = codes::<false>(bits, input, out, tables)?;
                     if matches!(next, State::Codes) {
-                        next = codes::<true>(bits, input, out, tables, self.window)?;
+                        next = codes::<true>(bits, input, out, tables)?;
                     }
                     if !matches!(next, State::Codes) {
                         self.state = next;
@@ -469,7 +475,7 @@ impl Decoder {
                         return Err(Error::Malformed);
                     }
                     let distance = self.bits.value(entry);
-                    if distance > self.window || distance > out.past.len() + out.at {
+                    if distance > out.past.len() + out.at {
                         return Err(Error::Malformed);
                     }
                     State::Copy { length, distance }
@@ -540,7 +546,6 @@ fn codes<const TAIL: bool>(
     input: &mut &[u8],
     output: &mut Output<'_>,
     tables: &Tables,
-    window: usize,
 ) -> Result<State, Error> {
     let room = if TAIL { 8 } else { ROOM };
     if input.len() < 16 || output.limit - output.at < room {
@@ -611,7 +616,7 @@ fn codes<const TAIL: bool>(
         }
         let length = bits.value(entry);
         // A distance takes at most 28 bits, and the next lookup 11.
-        if bits.count < 28 + 11 {
+        if bits.held() < 28 + 11 {
             bits.fill(&mut rest);
         }
         entry = tables.dist.root(bits.word);
@@ -622,9 +627,8 @@ fn codes<const TAIL: bool>(
             }
         }
         let distance = bits.value(entry);
-        // One test in the usual case, where the match starts in `out`.
-        let inside = distance <= at.min(window);
-        if !inside && (distance > window || distance > past.len() + at) {
+        let inside = distance <= at;
+        if !inside && distance > past.len() + at {
             break Err(Error::Malformed);
         }
         if TAIL && length > limit - at {
