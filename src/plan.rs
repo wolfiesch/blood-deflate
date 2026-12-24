@@ -100,8 +100,11 @@ pub(crate) fn deflate(
         stream: TokStream::new(scratch.prefix, 0, cap, rows, effort.apart, marks),
     };
     let mut counts = Counts::new(data);
-    scratch.table.resize(PLAN_TABLE, PLAN_NEVER);
-    let table = scratch.table.first_chunk_mut::<PLAN_TABLE>().unwrap();
+    // price() sets the impossible lengths. The backward pass writes each
+    // reachable cost before use, so the rest needs no sentinel fill.
+    let table = sized(&mut scratch.table, PLAN_TABLE)
+        .first_chunk_mut::<PLAN_TABLE>()
+        .unwrap();
     scratch.window.resize(PLAN_WINDOW, SENTINEL);
     let copy = scratch.window.first_chunk_mut::<PLAN_WINDOW>().unwrap();
     // A panic can leave any part of the copy overwritten. Narrow this only on normal exit.
