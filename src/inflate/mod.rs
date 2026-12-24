@@ -593,6 +593,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
     let room = if TAIL { 8 } else { ROOM };
     // Locals stay in registers.
     let (mut bits, mut rest, mut at, limit) = (span.bits, span.input, span.at, span.limit);
+    let past = span.past;
     if rest.len() < 16 || TAIL && at + room > limit {
         return;
     }
@@ -673,7 +674,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
         }
         let distance = bits.value(entry);
         let inside = distance <= at;
-        if !inside && distance > span.past.len() + at {
+        if !inside && distance > past.len() + at {
             break Err(Error::Malformed);
         }
         if TAIL && length > limit - at {
@@ -681,7 +682,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
         }
         entry = tables.lit.root(bits.word);
         if !inside {
-            copy_past(span.past, out, at, distance, length);
+            copy_past(past, out, at, distance, length);
         } else if TAIL && out.len() - at < LONGEST + SLACK {
             copy_exactly(out, at, distance, length);
         } else {
