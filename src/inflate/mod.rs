@@ -642,6 +642,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
             }
         }
         if entry & SPECIAL != 0 {
+            rarely();
             entry = tables.lit.resolve(entry, bits.word);
             if entry & LITERAL != 0 {
                 bits.consume(entry);
@@ -661,21 +662,29 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
             }
         }
         let length = bits.value(entry);
-        // A distance takes at most 28 bits, and the next lookup 11.
-        if bits.held() < 28 + 11 {
-            bits.fill(&mut rest);
-        }
+        // At least 14 bits are left, enough to look up before the refill.
         entry = tables.dist.root(bits.word);
         if entry & SPECIAL != 0 {
+            rarely();
+            // A long distance takes at most 28 bits, and the next lookup 11.
+            if bits.held() < 28 + 11 {
+                bits.fill(&mut rest);
+            }
             entry = tables.dist.resolve(entry, bits.word);
             if entry & SPECIAL != 0 {
                 break Err(Error::Malformed);
             }
+        } else if bits.held() < 8 + 13 + 11 {
+            // Root codes have at most 8 bits, so this is rarely needed.
+            bits.fill(&mut rest);
         }
         let distance = bits.value(entry);
         let inside = distance <= at;
-        if !inside && distance > past.len() + at {
-            break Err(Error::Malformed);
+        if !inside {
+            rarely();
+            if distance > past.len() + at {
+                break Err(Error::Malformed);
+            }
         }
         if TAIL && length > limit - at {
             break Ok(State::Copy { length, distance });
@@ -694,3 +703,8 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
     };
     (span.bits, span.input, span.at) = (bits, rest, at);
 }
+
+/// Calling this marks a branch as unlikely, which moves it out of the way.
+#[cold]
+#[inline(always)]
+fn rarely() {}
