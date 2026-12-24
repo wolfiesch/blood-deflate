@@ -1,11 +1,13 @@
 # Third-party notices
 
-This crate is a Rust port of the DEFLATE encoder in the Blood standard library, which in turn
-re-implements parts of libdeflate and Zstandard. No upstream source file is copied.
+This crate adapts the DEFLATE encoder and decoder in the Blood standard library.
+The encoder in turn re-implements parts of libdeflate and Zstandard.
 
 ## Blood
 
-The whole crate, from `std/compress/deflate.blood` and `std/compress/deflate/encode/` at v0.0.22.
+Encoder: `std/compress/deflate.blood` and `std/compress/deflate/encode/` at v0.0.22.
+Decoder: `std/compress/deflate.blood` and `std/compress/deflate/inflate/` at
+`6d8d6b2836cb5ef799fb60b9c0fb39d9766a38a1`.
 Source: <https://github.com/anomalyco/blood>
 
 ```text

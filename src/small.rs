@@ -7,7 +7,7 @@ use crate::huff::{emit_block_choice, BlockPlan, FIXED_LITERALS};
 
 /// Fewer than four bytes: one fixed-Huffman block of literals.
 pub(crate) fn tiny(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
-    w.put(out, 3, 3);
+    w.put(out, 2 | u64::from(!w.more), 3);
     for &b in input {
         let code = u64::from(FIXED_LITERALS[usize::from(b)]);
         w.put(out, code >> 4, code & 15);

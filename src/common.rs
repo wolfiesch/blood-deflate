@@ -208,6 +208,8 @@ pub(crate) fn is_all_byte(data: &[u8], byte: u8) -> bool {
 pub(crate) struct BitWriter {
     pub(crate) acc: u64,
     pub(crate) nb: u64,
+    /// A streaming chunk ends a parser pass, but not the DEFLATE stream.
+    pub(crate) more: bool,
 }
 
 impl BitWriter {
@@ -227,7 +229,8 @@ impl BitWriter {
     pub(crate) fn flush(&mut self, out: &mut Vec<u8>) {
         if self.nb > 0 {
             out.push(self.acc as u8);
-            *self = Self::default();
+            self.acc = 0;
+            self.nb = 0;
         }
     }
 }

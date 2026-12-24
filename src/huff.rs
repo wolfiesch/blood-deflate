@@ -534,7 +534,7 @@ pub(crate) fn emit_stored_multi(
     let mut at = start;
     loop {
         let next = end.min(at + MAX_STORED);
-        w.put(out, u64::from(last && next == end), 3);
+        w.put(out, u64::from(last && !w.more && next == end), 3);
         w.flush(out);
         let len = (next - at) as u16;
         out.extend_from_slice(&len.to_le_bytes());
@@ -579,6 +579,7 @@ pub(crate) fn emit_block_choice(
         acc: w.acc,
         nb: w.nb,
     };
+    let last = last && !w.more;
     if dynamic <= fixed {
         packed.emit_dynamic_packed(last, tokens, plan);
     } else {

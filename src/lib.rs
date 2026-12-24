@@ -1,7 +1,7 @@
-//! Fast one-shot DEFLATE (RFC 1951) and zlib (RFC 1950) compression in safe Rust, levels 0 to 9.
+//! Raw DEFLATE (RFC 1951) and zlib (RFC 1950) compression and decompression in safe Rust.
 //!
 //! This is a port of the encoder in the [Blood](https://github.com/anomalyco/blood) standard
-//! library, v0.0.22. Output is byte-identical to that release at every level.
+//! library, v0.0.22. The one-shot functions target byte-identical output at every level.
 //!
 //! ```
 //! let data = b"to be, or not to be, that is the question".repeat(100);
@@ -19,8 +19,7 @@
 //! }
 //! ```
 //!
-//! The whole input must be in memory: there is no streaming interface. There is no decoder either.
-//! Any DEFLATE decoder reads the output.
+//! For streaming, see [`Encoder`] and [`inflate::Inflater`]. Each call can use new buffers.
 //!
 //! The lazy search follows libdeflate and the planner follows Zstandard. `THIRD-PARTY-NOTICES.md`
 //! holds all three licences.
@@ -29,10 +28,12 @@
 mod common;
 mod fast;
 mod huff;
+pub mod inflate;
 mod lazy;
 mod links;
 mod plan;
 mod small;
+mod stream;
 mod tokens;
 mod two;
 
@@ -52,32 +53,42 @@ impl Deflater {
         Self::default()
     }
 
-    /// Appends `input` to `out` as a raw DEFLATE stream. Level 0 stores, 1 is fastest, 9 is
-    /// smallest; levels above 9 act as 9.
+    /// Appends a raw DEFLATE stream. Level 0 stores, 1 and 2 favor speed, 9 favors size.
+    /// Levels above 9 act as 9.
     pub fn deflate(&mut self, input: &[u8], level: u8, out: &mut Vec<u8>) {
         let mut w = BitWriter::default();
+        self.blocks(&mut w, input, level, out);
+        w.flush(out);
+    }
+
+    fn blocks(&mut self, w: &mut BitWriter, input: &[u8], level: u8, out: &mut Vec<u8>) {
         let n = input.len();
         if level == 0 {
             out.reserve(n + n.div_ceil(common::MAX_STORED).max(1) * 5);
-            huff::emit_stored_multi(&mut w, out, input, 0, n, true);
+            huff::emit_stored_multi(w, out, input, 0, n, true);
         } else if n < 4 {
-            small::tiny(&mut w, out, input);
+            small::tiny(w, out, input);
         } else {
             out.reserve(n / 2 + 64);
             match (n, level) {
-                (..=1_024, _) => small::small(&mut w, out, input),
-                (_, 1 | 2) => fast::deflate(&mut w, out, input, level, &mut self.scratch),
-                (_, 3) => two::deflate(&mut w, out, input, &mut self.scratch),
-                (_, 4 | 5) => lazy::deflate(&mut w, out, input, level, &mut self.scratch),
-                _ => plan::deflate(&mut w, out, input, level.min(9), &mut self.scratch),
+                (..=1_024, _) => small::small(w, out, input),
+                (_, 1 | 2) => fast::deflate(w, out, input, level, &mut self.scratch),
+                (_, 3) => two::deflate(w, out, input, &mut self.scratch),
+                (_, 4 | 5) => lazy::deflate(w, out, input, level, &mut self.scratch),
+                _ => plan::deflate(w, out, input, level.min(9), &mut self.scratch),
             }
         }
-        w.flush(out);
     }
 
     /// Appends `input` to `out` as a zlib stream: a two-byte header, the DEFLATE stream and an
     /// Adler-32 checksum.
     pub fn zlib(&mut self, input: &[u8], level: u8, out: &mut Vec<u8>) {
+        out.extend_from_slice(&Self::header(level));
+        self.deflate(input, level, out);
+        out.extend_from_slice(&simd_adler32::adler32(&input).to_be_bytes());
+    }
+
+    fn header(level: u8) -> [u8; 2] {
         // A 32 KiB window, then the level class with its check bits.
         let class = match level {
             0 | 1 => 0x01,
@@ -85,9 +96,7 @@ impl Deflater {
             6 => 0x9c,
             _ => 0xda,
         };
-        out.extend_from_slice(&[0x78, class]);
-        self.deflate(input, level, out);
-        out.extend_from_slice(&simd_adler32::adler32(&input).to_be_bytes());
+        [0x78, class]
     }
 }
 

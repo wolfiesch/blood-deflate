@@ -1,8 +1,8 @@
 # blood-deflate
 
-Fast one-shot DEFLATE and zlib compression in safe Rust.
+Raw DEFLATE and zlib compression and decompression in safe Rust.
 
-This is a port of the encoder in the standard library of [Blood](https://github.com/anomalyco/blood). The design and the speed are Blood's work, which in turn builds on [libdeflate](https://github.com/ebiggers/libdeflate) and [Zstandard](https://github.com/facebook/zstd). This crate makes it available to Rust programs, and its output matches Blood v0.0.22 byte for byte at every level.
+This crate ports the encoder and adapts the decoder from the [Blood](https://github.com/anomalyco/blood) standard library. Blood's encoder builds on [libdeflate](https://github.com/ebiggers/libdeflate) and [Zstandard](https://github.com/facebook/zstd). The one-shot encoder targets byte-for-byte agreement with Blood v0.0.22 at levels 0 to 9.
 
 Choose a level by comparing both output size and encoding time. Level numbers do not mean the same thing across encoders.
 
@@ -10,7 +10,7 @@ Choose a level by comparing both output size and encoding time. Level numbers do
 
 ```toml
 [dependencies]
-blood-deflate = "0.1"
+blood-deflate = { path = "../blood-deflate" }
 ```
 
 ```rust
@@ -30,21 +30,26 @@ for part in parts {
 | Level | Good for |
 |---|---|
 | 0 | Storing without compression |
-| 2 | The highest speed. Level 1 is a little slower and smaller. |
+| 1, 2 | Speed. On whole Silesia files, 2 favors speed over size. |
 | 3 | Fast with a better ratio |
 | 6 | A good default |
 | 9 | The smallest output |
 
+## Streaming
+
+`Encoder::new(zlib, level)` accepts new input and output slices on each call to `compress`. Advance them by `Progress::consumed` and `Progress::written`. Use `Flush::None` for normal writes, `Sync` for a decodable prefix, `Full` for a restart point, and `Finish` until `done` is true. `Partial` flushes without aligning to the next byte.
+
+`inflate::Inflater::new(zlib)` decodes one stream. Use changes in `total_in()` and `total_out()` to advance the slices after `decompress`. Only `Ok(true)` means the stream is complete. If the input ends without completion, drain pending output before reporting truncation. For legacy files that understate the zlib window, `new_compatible` allows references up to 32 KiB back within the decoded history.
+
 ## Limits
 
-- The whole input must be in memory. There is no streaming interface.
-- There is no decompressor. [`zlib-rs`](https://crates.io/crates/zlib-rs), [`zune-inflate`](https://crates.io/crates/zune-inflate) and [`miniz_oxide`](https://crates.io/crates/miniz_oxide) all read the output.
-- There is no gzip wrapper yet.
+- Streaming compression starts a fresh match search every 256 KiB and at explicit flushes. This can cost compression ratio. A single initial `Finish` uses the one-shot parser and may buffer the entire compressed result.
+- No gzip wrapper or preset dictionary support.
 - For smaller output, also try libdeflate levels 10 to 12 and zenflate's higher efforts.
 
 ## Benchmarks
 
-Run `bash bench/run.sh results 5` with Rust 1.100, curl and unzip. It reads the Silesia corpus into memory, verifies each raw DEFLATE stream with libdeflate, then times five rounds on one thread. Each level reuses an encoder. The TSV files report best and worst time, bytes, throughput and compressed size as a percentage of input. Set `BENCH_ONLY='blood-deflate,libdeflate (C),sirocco'` to limit the comparison.
+Run `BENCH_ONLY='blood-deflate,libdeflate (C),sirocco' bash bench/run.sh results 3` with Rust 1.100, curl and unzip. It reads Silesia into memory, verifies each raw DEFLATE stream with libdeflate in a warmup, then times three rounds on one thread. Each level reuses an encoder. Omit `BENCH_ONLY` to include all encoders.
 
 ## Correctness
 
