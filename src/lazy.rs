@@ -10,6 +10,13 @@ use crate::links::{links_depth, Links};
 use crate::tokens::{Counts, TokStream};
 use crate::{sized, Scratch};
 
+/// Literals are cheap in ASCII text, so three-byte matches rarely pay there.
+fn is_binary(data: &[u8]) -> bool {
+    // Summing each chunk in a `u8` keeps the vector lanes one byte wide.
+    let high = |chunk: &[u8]| usize::from(chunk.iter().map(|b| b >> 7).sum::<u8>());
+    data.chunks(128).map(high).sum::<usize>() >= data.len() / 16
+}
+
 pub(crate) fn deflate(
     w: &mut BitWriter,
     out: &mut Vec<u8>,
@@ -44,8 +51,8 @@ pub(crate) fn deflate(
     }
     let mut linked = 0;
     let mut turn = 0usize;
-    // Three-byte matches rarely pay in text, and small inputs end before the first check.
-    let mut dear = scratch.blood;
+    // Small inputs end before the first check of the literal costs, so guess from the bytes.
+    let mut dear = scratch.blood || is_binary(&data[at..n.min(at + 1_024)]);
     while n - at > ENC_TAIL {
         let stop = (at + ENC_STRETCH).min(n - ENC_TAIL);
         ts.reserve(slab, w, out, data, at, stop - at);
