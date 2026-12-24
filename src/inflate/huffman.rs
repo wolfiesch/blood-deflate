@@ -75,16 +75,33 @@ const PRECODE: [u32; 19] = {
 /// `SIZE` is a power of two no smaller than the most entries any valid code
 /// needs with this `ROOT`, so masking an index is enough to stay in bounds.
 /// zlib's `enough` gives 2342 for 288 symbols at 11 bits, 402 for 32 at 8.
-pub(crate) struct Table<const ROOT: u32, const SIZE: usize>([u32; SIZE]);
+pub(crate) struct Table<const ROOT: u32, const SIZE: usize> {
+    entries: [u32; SIZE],
+    /// Selects the root bits in use. That is fewer than `ROOT` after building
+    /// a code without any that long, until `widen`.
+    mask: usize,
+}
 
 pub(crate) type LitTable = Table<11, 4096>;
 pub(crate) type DistTable = Table<8, 512>;
 
 impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
-    /// The entry for the next `ROOT` bits, which may be a subtable pointer.
+    /// The entry for the next bits, which may be a subtable pointer. `WIDE`
+    /// saves loading the mask, but needs `widen` first.
     #[inline(always)]
-    pub(crate) fn root(&self, word: u64) -> u32 {
-        self.0[word as usize & ((1 << ROOT) - 1)]
+    pub(crate) fn root<const WIDE: bool>(&self, word: u64) -> u32 {
+        let mask = if WIDE { (1 << ROOT) - 1 } else { self.mask };
+        self.entries[word as usize & mask & (SIZE - 1)]
+    }
+
+    /// Repeat the entries to use all `ROOT` bits. This only pays off with
+    /// enough to decode.
+    pub(crate) fn widen(&mut self) {
+        while self.mask < (1 << ROOT) - 1 {
+            let filled = self.mask + 1;
+            self.entries.copy_within(..filled, filled);
+            self.mask += filled;
+        }
     }
 
     /// Follow a subtable pointer. Other entries are returned unchanged.
@@ -94,7 +111,7 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
             return entry;
         }
         let low = (word >> ROOT) as usize & ((1 << (entry >> 8 & 15)) - 1);
-        self.0[((entry >> 16) as usize + low) & (SIZE - 1)]
+        self.entries[((entry >> 16) as usize + low) & (SIZE - 1)]
     }
 
     // All widths come from 3- or 4-bit codes, or the RFC fixed tables.
@@ -103,6 +120,7 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
         &mut self,
         widths: &[u8],
         symbols: &[u32],
+        sorted: &mut [u16; 288],
         partial: bool,
         empty: bool,
     ) -> Result<(), Error> {
@@ -122,7 +140,6 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
             used += counts[width];
             space += counts[width] << (15 - width);
         }
-        let mut sorted = [0u16; 288];
         for (i, widths) in widths.chunks(8).enumerate() {
             if unused(widths) {
                 continue;
@@ -135,18 +152,18 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
                 }
             }
         }
-        let table = &mut self.0[..];
+        let table = &mut self.entries[..];
         let root = 1 << ROOT;
         let packed = |symbol: u16, width: usize| symbols[symbol as usize] + (width as u32 * 0x101);
         if space != 1 << 15 {
             if !(used == 1 && counts[1] == 1 && partial || used == 0 && empty) {
                 return Err(Error::Malformed);
             }
-            table[..root].fill(SPECIAL);
+            table[..2].fill(SPECIAL);
             if used == 1 {
-                let only = packed(sorted[0], 1);
-                table[..root].iter_mut().step_by(2).for_each(|e| *e = only);
+                table[0] = packed(sorted[0], 1);
             }
+            self.mask = 1;
             return Ok(());
         }
 
@@ -157,7 +174,7 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
         let mut code = 0usize;
         let mut width = 0;
         let mut filled = 1;
-        while width < ROOT as usize {
+        while width < ROOT as usize && !sorted.is_empty() {
             // Nothing to copy before the first code.
             if sorted.len() < used {
                 table.copy_within(..filled, filled);
@@ -171,11 +188,12 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
                 code = following(code, filled);
             }
         }
+        self.mask = filled - 1;
         // Wider codes share a subtable per root prefix, sized to hold them all.
         let mut end = root;
         let mut start = 0;
         let mut prefix = usize::MAX;
-        while width < 15 {
+        while !sorted.is_empty() {
             width += 1;
             let (now, later) = sorted.split_at(counts[width]);
             sorted = later;
@@ -220,28 +238,45 @@ pub(crate) struct Tables {
     pub(crate) lit: LitTable,
     /// Holds the precode while a dynamic header is read.
     pub(crate) dist: DistTable,
+    /// Scratch for building: the symbols in the order of their codes.
+    sorted: [u16; 288],
 }
 
 impl Tables {
     pub(crate) fn new() -> Box<Self> {
         Box::new(Self {
-            lit: Table([0; 4096]),
-            dist: Table([0; 512]),
+            lit: Table {
+                entries: [0; 4096],
+                mask: 0,
+            },
+            dist: Table {
+                entries: [0; 512],
+                mask: 0,
+            },
+            sorted: [0; 288],
         })
     }
 
+    pub(crate) fn widen(&mut self) {
+        self.lit.widen();
+        self.dist.widen();
+    }
+
     pub(crate) fn precode(&mut self, widths: &[u8]) -> Result<(), Error> {
-        self.dist.build(widths, &PRECODE, false, false)
+        self.dist
+            .build(widths, &PRECODE, &mut self.sorted, false, false)
     }
 
     /// Distances beyond `window`, a power of two from 256 to 32768, decode as
     /// invalid. Two distance codes span each power of two, so the window falls
     /// between two codes and matches need no check of their own.
     pub(crate) fn codes(&mut self, lit: &[u8], dist: &[u8], window: usize) -> Result<(), Error> {
-        self.lit.build(lit, &LITERALS, true, false)?;
+        self.lit
+            .build(lit, &LITERALS, &mut self.sorted, true, false)?;
         let mut distances = DISTANCES;
         distances[2 * window.ilog2() as usize..].fill(SPECIAL);
-        self.dist.build(dist, &distances, true, true)
+        self.dist
+            .build(dist, &distances, &mut self.sorted, true, true)
     }
 
     /// The fixed codes for a window smaller than `FIXED` allows.
@@ -280,8 +315,15 @@ pub(crate) static FIXED: Tables = {
         i += 1;
     }
     Tables {
-        lit: Table(lit),
-        dist: Table(dist),
+        lit: Table {
+            entries: lit,
+            mask: (1 << 11) - 1,
+        },
+        dist: Table {
+            entries: dist,
+            mask: (1 << 8) - 1,
+        },
+        sorted: [0; 288],
     }
 };
 
@@ -374,15 +416,37 @@ impl Bits {
         input: &mut &[u8],
         table: &Table<ROOT, SIZE>,
     ) -> Option<u32> {
-        let mut entry = table.resolve(table.root(self.word), self.word);
+        let mut entry = table.resolve(table.root::<false>(self.word), self.word);
         if self.held() < entry & 0xff {
             self.fill(input);
-            entry = table.resolve(table.root(self.word), self.word);
+            entry = table.resolve(table.root::<false>(self.word), self.word);
             if self.held() < entry & 0xff {
                 return None;
             }
         }
         Some(entry)
+    }
+
+    /// The next distance, once its code and extra bits are all held. `most` is
+    /// how far back the output goes.
+    #[inline]
+    pub(crate) fn distance(
+        &mut self,
+        input: &mut &[u8],
+        tables: &Tables,
+        most: usize,
+    ) -> Result<Option<usize>, Error> {
+        let Some(entry) = self.entry(input, &tables.dist) else {
+            return Ok(None);
+        };
+        if entry & SPECIAL != 0 {
+            return Err(Error::Malformed);
+        }
+        let distance = self.value(entry);
+        if distance > most {
+            return Err(Error::Malformed);
+        }
+        Ok(Some(distance))
     }
 
     /// Discard the padding before a byte boundary.

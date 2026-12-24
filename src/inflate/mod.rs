@@ -10,9 +10,7 @@ mod huffman;
 
 use alloc::boxed::Box;
 use core::fmt;
-use history::{
-    copy_exactly, copy_past, copy_roomy, History, Run, DIRECT, LONGEST, ROOM, SLACK, WINDOW,
-};
+use history::{copy_exactly, copy_roomy, History, Run, DIRECT, LONGEST, ROOM, SLACK, WINDOW};
 use huffman::{Bits, Tables, CL_ORDER, END, FIXED, LITERAL, SPECIAL};
 
 /// A stream error. Reset the decoder before starting another stream.
@@ -250,77 +248,83 @@ impl Inflater {
     /// Output beyond the bytes counted by total_out is unspecified: a match
     /// copy may overwrite up to 39 bytes past its end, within `output`.
     pub fn decompress(&mut self, input: &[u8], output: &mut [u8]) -> Result<bool, Error> {
-        let Self {
-            decoder,
-            history,
-            pending,
-            ..
-        } = self;
-        let ready = output.len().min(*pending);
+        let ready = output.len().min(self.pending);
         let (first, output) = output.split_at_mut(ready);
-        first.copy_from_slice(&history.past()[history.end - *pending..][..ready]);
-        *pending -= ready;
+        first.copy_from_slice(&self.history.past()[self.history.end - self.pending..][..ready]);
+        self.pending -= ready;
         self.total_out += ready as u64;
-        if *pending > 0 {
+        if self.pending > 0 {
             return Ok(false);
         }
         let mut rest = input;
-        // With no history yet, nothing is gained by going through the buffer.
-        let direct = output.len() >= DIRECT || history.past().is_empty();
-        let stop;
-        let written;
-        let bytes;
-        if direct {
-            let mut out = Output {
-                past: history.past(),
-                limit: output.len(),
-                buffer: output,
-                start: 0,
-                at: 0,
-            };
-            stop = decoder.run(input, &mut rest, &mut out);
-            written = out.at;
-            bytes = &output[..written];
+        let stop = if self.history.past().is_empty() {
+            self.direct(&mut rest, output, 0)
+        } else if output.len() < DIRECT {
+            self.buffered(&mut rest, output, None)
         } else {
-            history.reserve(output.len());
-            let start = history.end;
-            let mut out = Output {
-                past: &[],
-                // Decode ahead as far as the buffer goes, as each call costs
-                // time to leave the main loop and enter it again.
-                limit: history.buffer.len() - ROOM,
-                buffer: &mut history.buffer,
-                start,
-                at: start,
-            };
-            stop = decoder.run(input, &mut rest, &mut out);
-            history.end = out.at;
-            let decoded = out.at - start;
-            written = decoded.min(output.len());
-            *pending = decoded - written;
-            bytes = &history.buffer[start..history.end];
-            output[..written].copy_from_slice(&bytes[..written]);
-        }
-        if !matches!(stop, Ok(Stop::Input)) {
-            decoder.unread(input, &mut rest);
-        }
+            // Once the output holds a window, matches need nothing else.
+            match self.buffered(&mut rest, output, Some(WINDOW)) {
+                (Ok(Stop::Output), written) => self.direct(&mut rest, output, written),
+                stopped => stopped,
+            }
+        };
+        let (stop, written) = stop;
         self.total_in += (input.len() - rest.len()) as u64;
-        if let Err(error) = stop {
-            decoder.state = State::Failed(error);
-        } else if !matches!(decoder.state, State::Done) {
-            if decoder.zlib {
-                decoder.adler.write(bytes);
-            }
-            if direct && !matches!(decoder.state, State::Trailer) {
-                history.retain(&output[..written]);
-            }
-        }
         self.total_out += written as u64;
-        if *pending > 0 {
+        if self.pending > 0 {
             // Completion or an error is reported once this has been written.
             return Ok(false);
         }
         stop.map(|stop| matches!(stop, Stop::Done))
+    }
+
+    /// Decode after the history, then copy to `output`. Go on for about `most`
+    /// bytes, or as far as the buffer goes: each call costs time to leave the
+    /// main loop and enter it again. Return how much of `output` is written.
+    fn buffered(
+        &mut self,
+        input: &mut &[u8],
+        output: &mut [u8],
+        most: Option<usize>,
+    ) -> (Result<Stop, Error>, usize) {
+        let history = &mut self.history;
+        history.reserve(most.unwrap_or(output.len()));
+        let start = history.end;
+        let mut out = Output {
+            limit: most.map_or(history.buffer.len() - ROOM, |most| start + most),
+            buffer: &mut history.buffer,
+            start,
+            at: start,
+        };
+        let stop = self.decoder.step(input, &mut out);
+        history.end = out.at;
+        let bytes = &history.buffer[start..history.end];
+        let written = bytes.len().min(output.len());
+        output[..written].copy_from_slice(&bytes[..written]);
+        self.pending = bytes.len() - written;
+        (stop, written)
+    }
+
+    /// Decode into `output` from `start`. Before that it holds a window of
+    /// history, or all there is.
+    fn direct(
+        &mut self,
+        input: &mut &[u8],
+        output: &mut [u8],
+        start: usize,
+    ) -> (Result<Stop, Error>, usize) {
+        let mut out = Output {
+            limit: output.len(),
+            buffer: output,
+            start,
+            at: start,
+        };
+        let stop = self.decoder.step(input, &mut out);
+        let written = out.at;
+        if stop.is_ok() && !matches!(self.decoder.state, State::Done | State::Trailer) {
+            self.history.retain(&output[..written], start);
+        }
+        (stop, written)
     }
 }
 
@@ -330,6 +334,22 @@ impl Decoder {
     fn unread<'a>(&mut self, input: &'a [u8], rest: &mut &'a [u8]) {
         let at = input.len() - rest.len();
         *rest = &input[at - self.bits.unread(at)..];
+    }
+
+    /// Run until something is missing. Then give back unread input, and count
+    /// the output in the checksum unless the trailer already has.
+    fn step(&mut self, input: &mut &[u8], out: &mut Output<'_>) -> Result<Stop, Error> {
+        let whole = *input;
+        let stop = self.run(whole, input, out);
+        if !matches!(stop, Ok(Stop::Input)) {
+            self.unread(whole, input);
+        }
+        if let Err(error) = stop {
+            self.state = State::Failed(error);
+        } else if self.zlib && !matches!(self.state, State::Done) {
+            self.adler.write(out.written());
+        }
+        stop
     }
 
     fn end_block(&mut self) -> State {
@@ -445,7 +465,7 @@ impl Decoder {
                             if d.index == d.total {
                                 break;
                             }
-                            let entry = d.tables.dist.root(bits.word);
+                            let entry = d.tables.dist.root::<false>(bits.word);
                             let symbol = (entry >> 16) as usize;
                             let extra = bits.value(entry) - symbol;
                             d.append(symbol, extra)?;
@@ -461,6 +481,10 @@ impl Decoder {
                     d.finish(self.window)?
                 }
                 State::Codes => {
+                    let much = input.len() >= MUCH;
+                    if much && !self.fixed {
+                        self.dynamic.tables.widen();
+                    }
                     let tables = if self.fixed {
                         &FIXED
                     } else {
@@ -470,35 +494,46 @@ impl Decoder {
                     let mut span = Span {
                         bits: self.bits,
                         input,
-                        past: out.past,
                         buffer: out.buffer,
                         at: out.at,
                         limit: out.limit,
                         next: Ok(State::Codes),
                     };
-                    codes::<false>(&mut span, tables);
+                    if much {
+                        codes::<false>(&mut span, tables);
+                    }
                     if matches!(span.next, Ok(State::Codes)) {
                         codes::<true>(&mut span, tables);
                     }
                     (self.bits, *input, out.at) = (span.bits, span.input, span.at);
-                    let next = span.next?;
-                    if !matches!(next, State::Codes) {
-                        self.state = next;
-                        continue;
+                    let mut next = span.next?;
+                    // Near the end of a buffer, go on symbol by symbol. For a
+                    // short stream that is much of it.
+                    while matches!(next, State::Codes) {
+                        let entry = need!(self.bits.entry(input, &tables.lit));
+                        if entry & LITERAL != 0 {
+                            self.bits.consume(entry);
+                            let byte = (entry >> 16) as u8;
+                            if out.room() == 0 {
+                                next = State::Literal(byte);
+                            } else {
+                                out.buffer[out.at] = byte;
+                                out.at += 1;
+                            }
+                        } else if entry & SPECIAL == 0 {
+                            let length = self.bits.value(entry);
+                            next = match self.bits.distance(input, tables, out.at)? {
+                                Some(distance) => out.copy(length, distance),
+                                None => State::Distance(length),
+                            };
+                        } else if entry & END != 0 {
+                            self.bits.consume(entry);
+                            next = State::EndBlock;
+                        } else {
+                            return Err(Error::Malformed);
+                        }
                     }
-                    // Near the end of a buffer: one symbol, or a pending field.
-                    let entry = need!(self.bits.entry(input, &tables.lit));
-                    if entry & LITERAL != 0 {
-                        self.bits.consume(entry);
-                        State::Literal((entry >> 16) as u8)
-                    } else if entry & SPECIAL == 0 {
-                        State::Distance(self.bits.value(entry))
-                    } else if entry & END != 0 {
-                        self.bits.consume(entry);
-                        State::EndBlock
-                    } else {
-                        return Err(Error::Malformed);
-                    }
+                    next
                 }
                 State::Literal(byte) => {
                     if out.room() == 0 {
@@ -514,35 +549,14 @@ impl Decoder {
                     } else {
                         &self.dynamic.tables
                     };
-                    let entry = need!(self.bits.entry(input, &tables.dist));
-                    if entry & SPECIAL != 0 {
-                        return Err(Error::Malformed);
-                    }
-                    let distance = self.bits.value(entry);
-                    if distance > out.past.len() + out.at {
-                        return Err(Error::Malformed);
-                    }
+                    let distance = need!(self.bits.distance(input, tables, out.at)?);
                     State::Copy { length, distance }
                 }
                 State::Copy { length, distance } => {
-                    let n = length.min(out.room());
-                    if n == 0 {
+                    if out.room() == 0 {
                         return Ok(Stop::Output);
                     }
-                    if distance > out.at {
-                        copy_past(out.past, out.buffer, out.at, distance, n);
-                    } else {
-                        copy_exactly(out.buffer, out.at, distance, n);
-                    }
-                    out.at += n;
-                    if n == length {
-                        State::Codes
-                    } else {
-                        State::Copy {
-                            length: length - n,
-                            distance,
-                        }
-                    }
+                    out.copy(length, distance)
                 }
                 State::Trailer => {
                     let expected = need!(self.bits.read(input, 32)).swap_bytes();
@@ -561,8 +575,6 @@ impl Decoder {
 
 /// Where to write, and what matches may refer to.
 struct Output<'a> {
-    /// History before `buffer`.
-    past: &'a [u8],
     /// Holds history up to `start`.
     buffer: &'a mut [u8],
     start: usize,
@@ -579,6 +591,20 @@ impl Output<'_> {
     fn written(&self) -> &[u8] {
         &self.buffer[self.start..self.at]
     }
+    /// Copy as much of a match as there is room for.
+    fn copy(&mut self, length: usize, distance: usize) -> State {
+        let n = length.min(self.room());
+        copy_exactly(self.buffer, self.at, distance, n);
+        self.at += n;
+        if n == length {
+            State::Codes
+        } else {
+            State::Copy {
+                length: length - n,
+                distance,
+            }
+        }
+    }
 }
 
 /// What `codes` works on. One struct, because each pointer it had to keep for
@@ -586,23 +612,25 @@ impl Output<'_> {
 struct Span<'i, 'o> {
     bits: Bits,
     input: &'i [u8],
-    past: &'o [u8],
     buffer: &'o mut [u8],
     at: usize,
     limit: usize,
     next: Result<State, Error>,
 }
 
+/// Input that makes up for the time to widen the tables.
+const MUCH: usize = 1 << 10;
+
 /// Decode symbols while both buffers have slack. Leave `next` at `Codes`, with
 /// that symbol unread, near the end of either; the caller goes field by field.
 /// With `ROOM` bytes after the limit, one step may run past it. `TAIL` needs
-/// less output room and checks every match against the limit instead.
+/// less output room and checks every match against the limit instead. It also
+/// works with tables that are not widened.
 #[inline(never)]
 fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
     let room = if TAIL { 8 } else { ROOM };
     // Locals stay in registers.
     let (mut bits, mut rest, mut at, limit) = (span.bits, span.input, span.at, span.limit);
-    let past = span.past;
     if rest.len() < 16 || TAIL && at + room > limit {
         return;
     }
@@ -618,7 +646,21 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
         return;
     }
     bits.fill(&mut rest);
-    let mut entry = tables.lit.root(bits.word);
+    let lit = |word| {
+        if TAIL {
+            tables.lit.root::<false>(word)
+        } else {
+            tables.lit.root::<true>(word)
+        }
+    };
+    let dist = |word| {
+        if TAIL {
+            tables.dist.root::<false>(word)
+        } else {
+            tables.dist.root::<true>(word)
+        }
+    };
+    let mut entry = lit(bits.word);
     // At the top, `entry` is the root entry for the unread bits, and at least
     // 56 are held. Refilling keeps it valid: it only adds bits above them. So
     // look up first and refill after, which keeps the refill off the critical
@@ -634,17 +676,17 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
             let three = &mut out[at..at + 3];
             bits.consume(entry);
             three[0] = (entry >> 16) as u8;
-            entry = tables.lit.root(bits.word);
+            entry = lit(bits.word);
             at += 1;
             if entry & LITERAL != 0 {
                 bits.consume(entry);
                 three[1] = (entry >> 16) as u8;
-                entry = tables.lit.root(bits.word);
+                entry = lit(bits.word);
                 at += 1;
                 if entry & LITERAL != 0 {
                     bits.consume(entry);
                     three[2] = (entry >> 16) as u8;
-                    entry = tables.lit.root(bits.word);
+                    entry = lit(bits.word);
                     at += 1;
                     bits.fill(&mut rest);
                     continue;
@@ -659,7 +701,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
                 out[at] = (entry >> 16) as u8;
                 at += 1;
                 // At most 11 + 11 + 15 bits are gone, so this needs no refill.
-                entry = tables.lit.root(bits.word);
+                entry = lit(bits.word);
                 bits.fill(&mut rest);
                 continue;
             }
@@ -675,7 +717,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
         let (word, coded) = (bits.word, entry);
         bits.consume(entry);
         // At least 14 bits are left, enough to look up before the refill.
-        entry = tables.dist.root(bits.word);
+        entry = dist(bits.word);
         let length = Bits::value_in(word, coded);
         if entry & SPECIAL != 0 {
             rarely();
@@ -693,21 +735,15 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
         }
         let (word, coded) = (bits.word, entry);
         bits.consume(entry);
-        entry = tables.lit.root(bits.word);
+        entry = lit(bits.word);
         let distance = Bits::value_in(word, coded);
-        let inside = distance <= at;
-        if !inside {
-            rarely();
-            if distance > past.len() + at {
-                break Err(Error::Malformed);
-            }
+        if distance > at {
+            break Err(Error::Malformed);
         }
         if TAIL && length > limit - at {
             break Ok(State::Copy { length, distance });
         }
-        if !inside {
-            copy_past(past, out, at, distance, length);
-        } else if TAIL && out.len() - at < LONGEST + SLACK {
+        if TAIL && out.len() - at < LONGEST + SLACK {
             copy_exactly(out, at, distance, length);
         } else {
             copy_roomy(out, &mut run, at, distance, length);

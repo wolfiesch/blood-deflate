@@ -1,6 +1,6 @@
 // Blood's prefix decoder uses its output as history. Keep that property for
-// large buffers. Small ones are decoded here first, after the history, because
-// whether a match starts in the caller's buffer would be hard to predict.
+// large buffers. Small ones, and the first window of large ones, are decoded
+// here first, after the history, so that matches never cross two buffers.
 
 use alloc::vec::Vec;
 
@@ -14,7 +14,7 @@ pub(crate) const LONGEST: usize = 258;
 /// match and what its last chunk writes too far.
 pub(crate) const ROOM: usize = 3 + LONGEST + SLACK;
 
-/// Output buffers this large are written directly.
+/// Output buffers this large are written directly, after their first window.
 pub(crate) const DIRECT: usize = 1 << 16;
 
 /// The last output, at least a window of it once there is that much.
@@ -49,30 +49,18 @@ impl History {
         }
     }
 
-    /// Append the end of a caller's buffer.
-    pub(crate) fn retain(&mut self, output: &[u8]) {
-        if output.is_empty() {
+    /// Append what a caller's buffer holds from `start`, or its last window.
+    pub(crate) fn retain(&mut self, output: &[u8], start: usize) {
+        let kept = &output[start.max(output.len().saturating_sub(WINDOW))..];
+        if kept.is_empty() {
             return;
         }
-        let kept = &output[output.len().saturating_sub(WINDOW)..];
+        if kept.len() == WINDOW {
+            self.end = 0;
+        }
         self.reserve(kept.len());
         self.buffer[self.end..self.end + kept.len()].copy_from_slice(kept);
         self.end += kept.len();
-    }
-}
-
-/// Copy a match that starts in `past`, which `out` follows. The caller has
-/// checked that the distance reaches no further back.
-// Out of line, so the main loop keeps its registers for the usual case.
-#[cold]
-#[inline(never)]
-pub(crate) fn copy_past(past: &[u8], out: &mut [u8], at: usize, distance: usize, length: usize) {
-    let back = distance - at;
-    let count = back.min(length);
-    let start = past.len() - back;
-    out[at..at + count].copy_from_slice(&past[start..start + count]);
-    if length > back {
-        copy_exactly(out, at + back, distance, length - back);
     }
 }
 
