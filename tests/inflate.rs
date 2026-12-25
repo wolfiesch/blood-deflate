@@ -73,6 +73,29 @@ fn miniz_arbitrary_splits_and_single_byte_buffers() {
 }
 
 #[test]
+fn far_matches_decode_in_pieces_of_any_size() {
+    let mut random = 0x37a2b947u32;
+    let mut next = || {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        random as usize >> 8
+    };
+    // Codes over 8 bits, and distances with 13 more. A piece then often ends
+    // with a few bytes unread while part of such a code is held.
+    let mut bytes: Vec<u8> = (0..32_768).map(|_| next() as u8).collect();
+    while bytes.len() < 40_000 {
+        let from = bytes.len() - 25_000 - next() % 7_000;
+        bytes.extend_from_within(from..from + 4 + next() % 8);
+        bytes.push(next() as u8);
+    }
+    let encoded = encode(&bytes, false, 9);
+    for piece in 1..=40 {
+        stream(&encoded, &bytes, false, &[(piece, 1024)]);
+    }
+}
+
+#[test]
 fn every_truncation_can_resume_and_reset() {
     let bytes = b"the quick brown fox jumps over the lazy dog\n".repeat(50);
     let mut decoder = Inflater::new(false);
