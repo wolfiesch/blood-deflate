@@ -24,7 +24,7 @@ You need Python 3.9, Rust, git, curl, a C compiler and CMake. The first run down
 
 `apps` runs the `png`, `zip` and `tar` crates on flate2, with one engine per build. The files are PNG images, Python wheels, Office documents and packages from crates.io.
 
-`engines` calls each engine directly on the Silesia files, both whole and cut into pieces of 256 bytes to 64 KiB.
+`engines` compresses and decompresses the Silesia files in memory, both whole and cut into pieces of 256 bytes to 64 KiB. Each piece gets a new compressor or decompressor. It uses flate2's `Compress` and `Decompress`, and calls fdeflate and libdeflate directly.
 
 ## How it measures
 

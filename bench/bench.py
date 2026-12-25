@@ -11,8 +11,8 @@ the rows of each process as it finishes, and summary.md is written at the end.
 
 apps      PNG, ZIP and .crate files through the png, zip and tar crates, each on
           flate2 with one engine
-engines   whole buffers and small pieces, straight on each engine. This includes
-          fdeflate and libdeflate, which flate2 cannot use
+engines   whole buffers and small pieces through flate2's Compress and Decompress.
+          Also fdeflate and libdeflate, which flate2 cannot use, called directly
 
 Every process times one engine. The order of the engines rotates each round. On
 Linux, BENCH_CPU=N pins the timed processes to that CPU.
