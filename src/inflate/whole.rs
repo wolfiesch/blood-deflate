@@ -6,8 +6,21 @@ use super::huffman::{following, Bits, Order, Tables};
 use super::huffman::{DISTANCES, END, LITERAL, LITERALS, SPECIAL};
 use super::{rarely, Error, Span, State};
 
-const ROOT: u32 = 11;
+/// The most bits looked up at once.
+const ROOT: usize = 12;
 const SIZE: usize = 1 << ROOT;
+
+/// How many bits to look up at once if matches of up to `most` bytes are whole
+/// steps. A larger table takes longer to build and more of the cache. It pays
+/// off where it turns many more matches into whole steps, which are mostly the
+/// blocks with many long ones.
+const fn root(most: usize) -> usize {
+    if most == LONG {
+        ROOT
+    } else {
+        ROOT - 1
+    }
+}
 
 /// Totals from here on are not whole steps. It is a multiple of 64, so shifts
 /// ignore it.
@@ -99,8 +112,8 @@ impl Steps {
 
     /// Where the next bits are looked up, and the total there.
     #[inline(always)]
-    fn next(&self, word: u64) -> (usize, u32) {
-        let index = word as usize & (SIZE - 1);
+    fn next<const MOST: usize>(&self, word: u64) -> (usize, u32) {
+        let index = word as usize & ((1 << root(MOST)) - 1);
         (index, self.totals[index].into())
     }
 
@@ -114,10 +127,11 @@ impl Steps {
         let often: u32 = widths.map(|&width| 1 << (15 - width)).sum();
         self.long = often >= 1 << (15 - 5);
         let longest = if self.long { LONG } else { SHORT };
+        let root = root(longest);
         let mut distances = Group::<32>::EMPTY;
         let near = ..2 * window.ilog2() as usize;
         let mut codes = Codes::new(&tables.dist_order);
-        for width in 1..=ROOT as usize {
+        for width in 1..=root {
             for (code, symbol) in codes.next(width) {
                 if near.contains(&symbol) {
                     distances.add(code, symbol);
@@ -135,7 +149,7 @@ impl Steps {
         // every distinct entry is written once and then replicated in bulk.
         self.totals[0] = SPLIT;
         self.entries[0] = Step([0; 4]);
-        for width in 1..=ROOT as usize {
+        for width in 1..=root {
             let half = 1 << (width - 1);
             self.totals.copy_within(..half, half);
             self.entries.copy_within(..half, half);
@@ -247,14 +261,14 @@ struct Group<const N: usize> {
     codes: [(u16, u8); N],
     used: usize,
     /// Where the codes of each width end.
-    ends: [usize; ROOT as usize + 1],
+    ends: [usize; ROOT + 1],
 }
 
 impl<const N: usize> Group<N> {
     const EMPTY: Self = Self {
         codes: [(0, 0); N],
         used: 0,
-        ends: [0; ROOT as usize + 1],
+        ends: [0; ROOT + 1],
     };
 
     #[inline(always)]
@@ -307,7 +321,7 @@ fn codes_copying<const MOST: usize, const FAR: bool>(
         return;
     }
     bits.fill(&mut rest);
-    let (mut index, mut total) = steps.next(bits.word);
+    let (mut index, mut total) = steps.next::<MOST>(bits.word);
     let mut run = Run::default();
     // At the top, `total` is for the unread bits and at least 56 are held.
     span.next = loop {
@@ -324,7 +338,7 @@ fn codes_copying<const MOST: usize, const FAR: bool>(
                     let word = bits.word;
                     let step = &steps.entries[index];
                     bits.consume(total);
-                    (index, total) = steps.next(bits.word);
+                    (index, total) = steps.next::<MOST>(bits.word);
                     // Copy over the literals or after them, every time, to avoid
                     // a branch that is hard to predict.
                     let (count, distance) = (step.count(), step.value(word));
@@ -379,7 +393,7 @@ fn codes_copying<const MOST: usize, const FAR: bool>(
             if entry & LITERAL != 0 {
                 out[at] = (entry >> 16) as u8;
                 at += 1;
-                (index, total) = steps.next(bits.word);
+                (index, total) = steps.next::<MOST>(bits.word);
                 bits.fill(&mut rest);
                 continue;
             }
@@ -406,7 +420,7 @@ fn codes_copying<const MOST: usize, const FAR: bool>(
         }
         let word = bits.word;
         bits.consume(entry);
-        (index, total) = steps.next(bits.word);
+        (index, total) = steps.next::<MOST>(bits.word);
         let distance = Bits::value_in(word, entry);
         let from = at.wrapping_sub(distance);
         if from > end {
