@@ -569,41 +569,21 @@ impl Decoder {
                     if much && matches!(span.next, Ok(State::Codes)) {
                         codes::<false>(&mut span, tables);
                     }
-                    if matches!(span.next, Ok(State::Codes)) {
+                    // This refills first, and then needs 16 bytes.
+                    if span.input.len() >= 24 && matches!(span.next, Ok(State::Codes)) {
                         codes::<true>(&mut span, tables);
                     }
-                    (self.bits, *input, out.at) = (span.bits, span.input, span.at);
                     if let Some(seen) = seen {
-                        *seen += available - input.len();
+                        *seen += available - span.input.len();
                     }
-                    let mut next = span.next?;
-                    // Near the end of a buffer, go on symbol by symbol. For a
-                    // short stream that is much of it.
-                    while matches!(next, State::Codes) {
-                        let entry = need!(self.bits.entry(input, &tables.lit));
-                        if entry & LITERAL != 0 {
-                            self.bits.consume(entry);
-                            let byte = (entry >> 16) as u8;
-                            if out.room() == 0 {
-                                next = State::Literal(byte);
-                            } else {
-                                out.buffer[out.at] = byte;
-                                out.at += 1;
-                            }
-                        } else if entry & SPECIAL == 0 {
-                            let length = self.bits.value(entry);
-                            next = match self.bits.distance(input, tables, out.at)? {
-                                Some(distance) => out.copy(length, distance),
-                                None => State::Distance(length),
-                            };
-                        } else if entry & END != 0 {
-                            self.bits.consume(entry);
-                            next = State::EndBlock;
-                        } else {
-                            return Err(Error::Malformed);
-                        }
+                    if matches!(span.next, Ok(State::Codes)) {
+                        last_codes(&mut span, tables);
                     }
-                    next
+                    (self.bits, *input, out.at) = (span.bits, span.input, span.at);
+                    match span.next? {
+                        State::Codes => return Ok(Stop::Input),
+                        next => next,
+                    }
                 }
                 State::Literal(byte) => {
                     if out.room() == 0 {
@@ -823,6 +803,51 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
         // After the copy, so that fewer values need a register across it.
         bits.fill(&mut rest);
         at += length;
+    };
+    (span.bits, span.input, span.at) = (bits, rest, at);
+}
+
+/// Decode symbol by symbol up to the end of either buffer. For a short stream
+/// that is much of it. Leave `next` at `Codes` when input is missing.
+#[inline(always)]
+fn last_codes(span: &mut Span<'_, '_>, tables: &Tables) {
+    // Locals stay in registers.
+    let (mut bits, mut rest, mut at, limit) = (span.bits, span.input, span.at, span.limit);
+    let out = &mut *span.buffer;
+    span.next = loop {
+        let Some(entry) = bits.entry(&mut rest, &tables.lit) else {
+            break Ok(State::Codes);
+        };
+        if entry & LITERAL != 0 {
+            bits.consume(entry);
+            let byte = (entry >> 16) as u8;
+            if at >= limit {
+                break Ok(State::Literal(byte));
+            }
+            out[at] = byte;
+            at += 1;
+            continue;
+        }
+        if entry & SPECIAL != 0 {
+            if entry & END == 0 {
+                break Err(Error::Malformed);
+            }
+            bits.consume(entry);
+            break Ok(State::EndBlock);
+        }
+        let length = bits.value(entry);
+        let distance = match bits.distance(&mut rest, tables, at) {
+            Ok(Some(distance)) => distance,
+            Ok(None) => break Ok(State::Distance(length)),
+            Err(error) => break Err(error),
+        };
+        let n = length.min(limit.saturating_sub(at));
+        copy_exactly(out, at, distance, n);
+        at += n;
+        if n < length {
+            let length = length - n;
+            break Ok(State::Copy { length, distance });
+        }
     };
     (span.bits, span.input, span.at) = (bits, rest, at);
 }
