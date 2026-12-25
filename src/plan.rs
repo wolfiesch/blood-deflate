@@ -32,7 +32,11 @@ const LAY_OUT: usize = 64;
 
 type Window = [u8; PLAN_WINDOW];
 type Table = [u64; PLAN_TABLE];
-type Leads = [u32; 2 * LINK_PART];
+type Row = [u32; LINK_PART];
+type Leads<'a> = (&'a mut Row, &'a mut Row);
+/// The table up to `PLAN_PRICES`, then two padding entries and the costs.
+type Prices = [u64; PLAN_PRICES];
+type Costs = [u64; PLAN_TABLE - PLAN_PRICES];
 type Steps = [u32; LINK_PART];
 
 struct Effort {
@@ -291,10 +295,9 @@ fn has_matches(win: &Window, from: usize, row: &[u16; LINK_PART]) -> bool {
 
 /// Keep the two addresses needed for backward and forward comparison eight bytes apart.
 /// The exponent and top mantissa bit give the distance symbol without a table gather.
-fn lay_out(from: usize, first: usize, row: &[u16; LINK_PART], leads: &mut Leads) {
+fn lay_out(from: usize, first: usize, row: &[u16; LINK_PART], (places, tags): &mut Leads) {
     // All three rows span the whole part. Lay out a full group even at a partial
     // boundary so the loop vectorizes without a scalar tail.
-    let (places, tags) = leads.split_at_mut(LINK_PART);
     let places = &mut places[first..first + LAY_OUT];
     let tags = &mut tags[first..first + LAY_OUT];
     let row = &row[first..first + LAY_OUT];
@@ -307,6 +310,20 @@ fn lay_out(from: usize, first: usize, row: &[u16; LINK_PART], leads: &mut Leads)
         places[i] = start + i as u32 - back;
         tags[i] = (back << 9) | (class << 24);
     }
+}
+
+/// Each array the inner loop reads, at its own address, so the loop needs no offsets.
+struct Views<'a> {
+    here: &'a [u8; LINK_PART + 8],
+    before: &'a [u8; LINK_PART + 8],
+    /// The window from its start, and from eight bytes in.
+    behind: &'a [u8; 65_536 + 8],
+    ahead: &'a [u8; 65_536 + 8],
+    prices: &'a Prices,
+    literals: &'a [u64; 256],
+    /// From two entries before length zero.
+    lengths: &'a [u64; 522],
+    classes: &'a [u64; 256],
 }
 
 struct Search<'a> {
@@ -327,10 +344,45 @@ impl Search<'_> {
         table: &mut Table,
         steps: &mut Steps,
     ) {
-        let mut parts = leads.chunks_exact_mut(2 * LINK_PART);
-        let mut leads: [&mut Leads; CHAINS] =
-            core::array::from_fn(|_| parts.next().unwrap().try_into().unwrap());
+        let mut parts = leads.chunks_exact_mut(LINK_PART);
+        let mut part = || parts.next().unwrap().try_into().unwrap();
+        let leads: [Leads; CHAINS] = core::array::from_fn(|_| (part(), part()));
         table[PLAN_COSTS + len..=PLAN_COSTS + len + MAX_MATCH].fill(0);
+        let (prices, costs) = table.split_leading_mut::<PLAN_PRICES>().unwrap();
+        let views = Views {
+            here: self.win[PLAN_HERE..].leading().unwrap(),
+            before: self.win[PLAN_HERE - 8..].leading().unwrap(),
+            behind: self.win.leading().unwrap(),
+            ahead: self.win[8..].leading().unwrap(),
+            prices,
+            literals: prices.leading().unwrap(),
+            lengths: prices[PLAN_LENGTHS - 2..].leading().unwrap(),
+            classes: prices[PLAN_CLASSES..].leading().unwrap(),
+        };
+        self.plan::<LONG, CHAINS>(len, rows, leads, &views, costs.try_into().unwrap(), steps);
+    }
+
+    /// Kept out of line so that its many pointers stay in registers.
+    #[inline(never)]
+    fn plan<const LONG: usize, const CHAINS: usize>(
+        &self,
+        len: usize,
+        rows: [&[u16; LINK_PART]; CHAINS],
+        mut leads: [Leads; CHAINS],
+        views: &Views,
+        costs: &mut Costs,
+        steps: &mut Steps,
+    ) {
+        let &Views {
+            here,
+            before,
+            behind: win,
+            ahead: win_ahead,
+            prices,
+            literals,
+            lengths,
+            classes,
+        } = views;
         let mut held = 0u32;
         let (mut price, mut rest) = (0, 0);
         let mut cursor = len;
@@ -346,19 +398,18 @@ impl Search<'_> {
             while cursor > laid {
                 let i = (cursor - 1) & (LINK_PART - 1);
                 let at = PLAN_HERE + i;
-                let bytes = load_u64(self.win, at);
-                let place = leads[0][i] as u16 as usize;
+                let bytes = load_u64(here, i);
+                let place = leads[0].0[i] as u16 as usize;
                 let ahead = if LONG == 4 {
-                    (load_u32(self.win, place + 8) ^ bytes as u32).trailing_zeros()
+                    (load_u32(win_ahead, place) ^ bytes as u32).trailing_zeros()
                 } else {
-                    (load_u64(self.win, place + 8) ^ bytes).trailing_zeros()
+                    (load_u64(win_ahead, place) ^ bytes).trailing_zeros()
                 };
-                let behind =
-                    (load_u64(self.win, place) ^ load_u64(self.win, at - 8)).leading_zeros();
+                let behind = (load_u64(win, place) ^ load_u64(before, i)).leading_zeros();
                 // Compare in bits, including partial bytes for tie-breaking. Moving back one
                 // byte shifts eight bits from the backward span to the forward span.
                 let found = (ahead << 20) | behind;
-                let own = priced(leads[0][LINK_PART + i], table);
+                let own = priced(leads[0].1[i], classes);
                 held = if held & 0xffff8 != 0 {
                     held + ((8 << 20) - 8)
                 } else {
@@ -375,28 +426,28 @@ impl Search<'_> {
                     let ahead = ahead & 511;
                     let behind = behind.min(i);
                     let tag = (back << 9) | ((back_dist_index(back) + 1) << 24);
-                    price = priced(tag as u32, table);
+                    price = priced(tag as u32, classes);
                     if behind > self.cover || ahead + behind > MAX_MATCH {
                         cursor = (i - behind) & (LINK_PART - 1);
-                        cover(cursor, i, i + ahead, price, table, steps);
+                        cover(cursor, i, i + ahead, price, prices, &mut costs[2..], steps);
                         held = 0;
-                        rest = table[PLAN_COSTS + cursor];
+                        rest = costs[2 + cursor];
                         continue;
                     }
                     held = ((ahead as u32) << 23) | ((behind as u32) << 3);
                     ml = ahead;
                 }
-                let mut best = match_cost::<CHAINS>(table, i, ml) + price;
+                let mut best = match_cost::<CHAINS>(costs, lengths, i, ml) + price;
                 if CHAINS == 2 {
-                    let place = leads[1][i] as u16 as usize + 8;
+                    let place = leads[1].0[i] as u16 as usize + 8;
                     let short = match8(self.win, at, place);
                     let cost =
-                        match_cost::<1>(table, i, short) + priced(leads[1][LINK_PART + i], table);
+                        match_cost::<1>(costs, lengths, i, short) + priced(leads[1].1[i], classes);
                     best = best.min(cost);
                 }
-                best = best.min(rest + table[bytes as u8 as usize]);
+                best = best.min(rest + literals[usize::from(bytes as u8)]);
                 rest = best & HIGH;
-                table[PLAN_COSTS + i] = rest;
+                costs[2 + i] = rest;
                 steps[i] = best as u32;
                 cursor = i;
             }
@@ -405,6 +456,9 @@ impl Search<'_> {
 
     /// Extend the incumbent, then walk older links only while their distances increase.
     /// The four-byte tail filter includes the byte that would improve the current length.
+    ///
+    /// Inlined because a call here would take registers from the inner loop.
+    #[inline(always)]
     fn longest(&self, i: usize, mut best: usize, start: usize) -> (usize, usize, usize) {
         let at = PLAN_HERE + i;
         let mut len = extend_match(self.win, at, at - 1 - best, start, MAX_MATCH);
@@ -510,19 +564,24 @@ fn trim_periodic(win: &Window, i: usize, best: usize, behind: usize) -> usize {
 }
 
 #[inline(always)]
-fn priced(tag: u32, table: &Table) -> u64 {
-    table[PLAN_CLASSES + (tag >> 24) as usize] + u64::from(tag)
+fn priced(tag: u32, classes: &[u64; 256]) -> u64 {
+    classes[(tag >> 24) as usize] + u64::from(tag)
 }
 
 /// Try shortening by one, or by two on the long link in the dual-link parser. Impossible
 /// lengths have PLAN_NEVER prices, including two padding entries before length zero.
 #[inline(always)]
-fn match_cost<const CHAINS: usize>(table: &Table, i: usize, len: usize) -> u64 {
-    let cost = PLAN_COSTS + i + len;
-    let length = PLAN_LENGTHS + len;
-    let best = (table[cost] + table[length]).min(table[cost - 1] + table[length - 1]);
+fn match_cost<const CHAINS: usize>(
+    costs: &Costs,
+    lengths: &[u64; 522],
+    i: usize,
+    len: usize,
+) -> u64 {
+    // Both arrays start two entries early.
+    let cost = i + len;
+    let best = (costs[cost + 2] + lengths[len + 2]).min(costs[cost + 1] + lengths[len + 1]);
     if CHAINS == 2 {
-        best.min(table[cost - 2] + table[length - 2])
+        best.min(costs[cost] + lengths[len])
     } else {
         best
     }
@@ -530,11 +589,22 @@ fn match_cost<const CHAINS: usize>(table: &Table, i: usize, len: usize) -> u64 {
 
 /// Fill the suffix with matches ending at `end`, then extend backward in full-length steps.
 /// No match from before `first` reaches past `first + MAX_MATCH`, so later costs stay unset.
-fn cover(first: usize, last: usize, end: usize, price: u64, table: &mut Table, steps: &mut Steps) {
+///
+/// Rare next to the inner loop, so its call should not cost the loop registers.
+#[cold]
+#[inline(never)]
+fn cover(
+    first: usize,
+    last: usize,
+    end: usize,
+    price: u64,
+    prices: &Prices,
+    costs: &mut [u64],
+    steps: &mut Steps,
+) {
     let whole = first.max(end.saturating_sub(MAX_MATCH));
-    let rest = table[PLAN_COSTS + end] + price;
-    let step = table[PLAN_DOWN] + price;
-    let (prices, costs) = table.split_at_mut(PLAN_COSTS);
+    let rest = costs[end] + price;
+    let step = prices[PLAN_DOWN] + price;
     let down = &prices[PLAN_DOWN + (MAX_MATCH + whole - end)..];
     let near = costs[whole..=last].iter_mut().zip(&mut steps[whole..=last]);
     for ((cost, step), &length) in near.zip(down) {
@@ -620,8 +690,10 @@ impl Output<'_> {
             .leading_mut::<ENC_STRETCH>()
             .unwrap();
         let mut count = 0;
-        while cur < end {
-            let step = steps[cur & (LINK_PART - 1)];
+        // The next load waits for this step's length, so one check both ends the loop and
+        // bounds the index instead of masking it.
+        let steps = &steps[..end];
+        while let Some(&step) = steps.get(cur) {
             let byte = step as u8 as usize;
             let len = byte + 3;
             let is_match = step & 256 != 0;
