@@ -13,6 +13,10 @@ This is a first release, and the API may still change.
 
 ## Speed
 
+![Bar chart of speed compared with miniz_oxide on 84 real files. On an AMD Ryzen 9 9950X3D and an Apple M1, blood-deflate is fastest at decompression and at levels 1 and 6. At level 9, sirocco is slightly faster on the M1.](https://raw.githubusercontent.com/wolfiesch/blood-deflate/main/charts/speed.svg)
+
+![Compression speed against space saved at levels 1, 6 and 9 for blood-deflate, sirocco, zlib-rs and miniz_oxide on both machines.](https://raw.githubusercontent.com/wolfiesch/blood-deflate/main/charts/tradeoff.svg)
+
 How many times as fast blood-deflate is as each Rust engine, all through [flate2](https://github.com/rust-lang/flate2-rs), on 84 real files. In parentheses: how the size of its output compares.
 
 | | | miniz_oxide (flate2's default) | zlib-rs | sirocco |
