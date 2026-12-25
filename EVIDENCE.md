@@ -1,6 +1,6 @@
 # blood-deflate as a flate2 backend: measurements
 
-Measured with version 0.1.0, unless a section says otherwise. See [Changes in 0.1.1](#changes-in-011) for what is different now.
+Measured with version 0.1.0, unless a section says otherwise. See [Changes in 0.1.1](#changes-in-011) and [Changes in 0.1.2](#changes-in-012) for what is different now.
 
 This compares blood-deflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
 
@@ -318,6 +318,27 @@ This is the compression speed at level 6 relative to sirocco, for pieces of the 
 - **4 KiB on an Apple M1.** In 0.1.0, a new compressor for each input could take up to five times as long as usual there, because each one allocated buffers larger than 32 KiB. In 0.1.1, inputs of this size use smaller buffers.
 
 - **Decompressing small inputs.** A new decompressor now allocates the tables for dynamic Huffman codes only when a stream uses them. Its speed has not been compared with the other engines yet.
+
+## Changes in 0.1.2
+
+Version 0.1.2 decompresses very short streams faster, and some streams that arrive in small pieces. Compression does not change.
+
+This is the decompression time of 0.1.2 divided by that of 0.1.1, so below 1.00 means 0.1.2 is faster. Each range covers streams from libdeflate and flate2, with new and reused decoders. The Ryzen column is one build, run seven times. The EPYC column is the median of 12 builds that place the code differently in memory, on a server that was also running other work.
+
+| Input | Ryzen 9 9950X3D | EPYC 9354P |
+|---|---:|---:|
+| 30 bytes, fixed codes | 0.92 to 0.93 | 0.91 to 0.97 |
+| 100 bytes, fixed codes | 0.96 | 0.94 to 0.97 |
+| 100 bytes, dynamic codes | 0.99 to 1.03 | 0.97 to 1.01 |
+| 300 bytes, fixed codes | 0.98 to 1.03 | 0.97 to 0.99 |
+| 300 bytes, dynamic codes | 1.00 to 1.02 | 0.99 to 1.01 |
+| 1000 bytes, dynamic codes | 1.01 | 0.98 to 1.05 |
+| 4000 bytes, dynamic codes | 1.01 | 1.00 |
+| Silesia files, whole | 1.01 | 1.00 |
+
+- **Small pieces.** In streams that alternate 64 KiB of fixed blocks with 16 KiB of dynamic ones, fed in pieces of 512 to 4096 bytes, `dickens` takes 12 to 13% less time on the Ryzen and `ooffice` 1 to 2% less.
+- **About 1% slower on the Ryzen** for inputs of 1000 bytes and more. Over the 12 builds on the EPYC there is no difference, so part of it may come from where the code lands in memory.
+- **4000 bytes with a reused decoder** take 1 to 2% longer on the Ryzen than in 0.1.0.
 
 ## Safety
 
