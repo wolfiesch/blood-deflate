@@ -40,7 +40,8 @@ pub(crate) struct Steps {
 /// Written as one little-endian word, but read field by field, which takes
 /// fewer instructions than taking a word apart:
 ///   bytes 0 and 1  the literals, or a mask for the extra bits
-///   bytes 2 and 3  base of the distance, or of the length if only that is known
+///   bytes 2 and 3  base of the distance from before any literals, or base of
+///                  the length if only that is known
 ///   byte 4         where the extra bits are
 ///   byte 5         how many literals
 ///   byte 6         how much output the step makes
@@ -51,7 +52,7 @@ impl Step {
     /// Without the literals.
     const fn literals(count: u64) -> u64 {
         // The top bit of the input decides between `AWAY` and one more.
-        AWAY << 16 | 63 << 32 | count << 40 | count << 48
+        (AWAY - count) << 16 | 63 << 32 | count << 40 | count << 48
     }
 
     /// The number that `entry`, looked up `skipped` bits into the input, codes.
@@ -310,7 +311,7 @@ fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, st
                     // `at`, so only too great a distance, which wraps around,
                     // is past `end`.
                     let (count, distance) = (step.count(), step.value(word));
-                    let from = (at + made + count).wrapping_sub(distance);
+                    let from = (at + made).wrapping_sub(distance);
                     if from > end {
                         // Keep what the step before this one made.
                         at += made;
