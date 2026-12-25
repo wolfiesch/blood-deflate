@@ -11,7 +11,9 @@ mod whole;
 
 use alloc::boxed::Box;
 use core::fmt;
-use history::{copy_exactly, copy_roomy, History, Run, DIRECT, LONGEST, ROOM, SLACK, WINDOW};
+use history::{
+    copy_exactly, copy_roomy, History, Run, DIRECT, LONGEST, REACH, ROOM, SLACK, WINDOW,
+};
 use huffman::{Bits, Tables, CL_ORDER, END, FIXED, LITERAL, SPECIAL};
 use whole::Steps;
 
@@ -678,12 +680,12 @@ const PLENTY: usize = 1 << 13;
 
 /// Decode symbols while both buffers have slack. Leave `next` at `Codes`, with
 /// that symbol unread, near the end of either; the caller goes field by field.
-/// With `ROOM` bytes after the limit, one step may run past it. `TAIL` needs
+/// With `REACH` bytes after the limit, one step may run past it. `TAIL` needs
 /// less output room and checks every match against the limit instead. It also
 /// works with tables that are not widened.
 #[inline(never)]
 fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
-    let room = if TAIL { 8 } else { ROOM };
+    let room = if TAIL { 8 } else { REACH };
     // Locals stay in registers.
     let (mut bits, mut rest, mut at, limit) = (span.bits, span.input, span.at, span.limit);
     if rest.len() < 16 || TAIL && at + room > limit {
@@ -691,7 +693,7 @@ fn codes<const TAIL: bool>(span: &mut Span<'_, '_>, tables: &Tables) {
     }
     // Ending `out` here lets the main variant start a step only before the
     // limit, and shows the compiler that `room` bytes from `end` are in bounds.
-    let slack = if TAIL { LONGEST + SLACK } else { ROOM - 1 };
+    let slack = if TAIL { LONGEST + SLACK } else { REACH - 1 };
     let most = span.buffer.len().min(limit + slack);
     let out = &mut span.buffer[..most];
     let Some(end) = out.len().checked_sub(room) else {
