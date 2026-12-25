@@ -110,8 +110,7 @@ fn encode<const N: usize>(
             since = at;
             tokens = 0;
         }
-        // The original 32-byte probe stops earlier. Keep its stretch boundary even
-        // though both probes use the same word-at-a-time extension here.
+        // Preserve Blood's stretch boundaries even for the final short probe.
         let guard = if N == WINDOW && n - at > ENC_TAIL_32 {
             ENC_TAIL_32
         } else {
@@ -138,20 +137,24 @@ fn stretch<const N: usize>(
     slab: &mut [u32],
     ts: &mut TokStream,
 ) -> usize {
-    while at < stop {
-        let word = load_u64(data, at);
+    // Keep the hash loads on a separate cursor from the 32-byte comparisons.
+    // Otherwise LLVM can rebuild a vector a byte at a time from the hash word.
+    let mut remaining = &data[at..stop + ENC_TAIL];
+    while let Some(bytes) = remaining.leading::<18>() {
+        let word = load_u64(bytes, 0);
         let near = short.note(word, at);
         let far = long.note(word, at);
         let mut back = if far < WINDOW { far } else { near };
         if back < WINDOW && back < at {
             let mut len = match_len_fast(data, at, back + 1);
-            let next = load_u64(data, at + 1);
+            let next = load_u64(bytes, 1);
             let other = long.note(next, at + 1);
             if other < WINDOW && other != back && len < 32 && other <= at {
                 let more = match_len_fast(data, at + 1, other + 1);
                 if more > len {
-                    ts.literal(slab, data[at]);
+                    ts.literal(slab, bytes[0]);
                     at += 1;
+                    remaining = &remaining[1..];
                     back = other;
                     len = more;
                     short.note(next, at);
@@ -178,11 +181,16 @@ fn stretch<const N: usize>(
                     }
                 }
                 at = end;
+                if at >= stop {
+                    break;
+                }
+                remaining = &remaining[len..];
                 continue;
             }
         }
-        ts.literal(slab, data[at]);
+        ts.literal(slab, remaining[0]);
         at += 1;
+        remaining = &remaining[1..];
     }
     at
 }

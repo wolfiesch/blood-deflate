@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use crate::common::{
-    distance_index, extend_to_limit, hash_factor, load_u64, pack_match, pack_pair, BitWriter,
+    distance_index, hash_factor, load_u64, match_len_fast, pack_match, pack_pair, BitWriter,
     Histogram, Leading, ENC_STRETCH, ENC_TAIL, ENC_TAIL_32, LEN_SYM, MAX_MATCH, SYM_DIST,
     SYM_STRIDE, WINDOW,
 };
@@ -188,28 +188,11 @@ fn probe<const N: usize>(table: &mut [u32; N], key: u64, word: u64, at: usize) -
 }
 
 #[inline(always)]
-fn candidate(data: &[u8], bytes: &[u8; 18], at: usize, more: usize, dist: u32) -> usize {
-    let place = at + more;
+fn candidate(data: &[u8], place: usize, dist: u32) -> usize {
     if dist.wrapping_sub(1) >= WINDOW as u32 || dist as usize > place {
         return 0;
     }
-    let from = place - dist as usize;
-    let other = data[from..].leading::<16>().unwrap();
-    let first = load_u64(bytes, more) ^ load_u64(other, 0);
-    if first != 0 {
-        return (first.trailing_zeros() >> 3) as usize;
-    }
-    let second = load_u64(bytes, more + 8) ^ load_u64(other, 8);
-    if second != 0 {
-        8 + (second.trailing_zeros() >> 3) as usize
-    } else {
-        long_match(data, place, from).min(MAX_MATCH)
-    }
-}
-
-#[cold]
-fn long_match(data: &[u8], place: usize, from: usize) -> usize {
-    extend_to_limit(data, place, from, 16)
+    match_len_fast(data, place, dist as usize)
 }
 
 #[inline(always)]
@@ -238,13 +221,13 @@ fn pairs<const N: usize, const WIDE: bool, const STEP: usize>(
     let prev = at.saturating_sub(1);
     note(table, load_u64(data, prev), key, prev);
     let (mut one, mut two) = probe(table, key, load_u64(data, at), at);
-    // The last probe can look two bytes ahead and compare sixteen bytes there.
+    // Even the last sparse probe must have a word available at offset eight.
     let mut remaining = &data[at..stop + ENC_TAIL];
     while let Some(bytes) = remaining.leading::<18>() {
         let first = one.wrapping_sub(1) < WINDOW as u32;
         let mut dist = if first { one } else { two };
         let mut more = usize::from(!first);
-        let mut len = candidate(data, bytes, at, more, dist);
+        let mut len = candidate(data, at + more, dist);
         // Even a winning match must insert both lookahead positions: the next
         // match can observe them, including after a sparse jump backwards.
         let next = probe(table, key, load_u64(bytes, STEP), at + STEP);
@@ -260,7 +243,7 @@ fn pairs<const N: usize, const WIDE: bool, const STEP: usize>(
         }
         if lazy && len < 24 {
             let other = if first { two } else { next.0 };
-            let longer = candidate(data, bytes, at, more + 1, other);
+            let longer = candidate(data, at + more + 1, other);
             if longer > len {
                 len = longer;
                 dist = other;
