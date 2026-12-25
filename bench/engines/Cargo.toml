@@ -1,0 +1,23 @@
+[package]
+name = "engines"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Exactly one engine per build.
+[features]
+miniz = ["dep:flate2", "flate2/rust_backend", "flate2/runtime_detection"]
+zlib-rs = ["dep:flate2", "flate2/zlib-rs", "flate2/runtime_detection"]
+sirocco = ["dep:flate2", "flate2/sirocco", "flate2/runtime_detection"]
+blood = ["dep:flate2", "flate2/blood-deflate", "flate2/runtime_detection"]
+zlib-ng = ["dep:flate2", "flate2/zlib-ng", "flate2/runtime_detection"]
+fdeflate = ["dep:fdeflate"]
+libdeflate = ["dep:libdeflater"]
+
+[dependencies]
+flate2 = { path = "../flate2", default-features = false, optional = true }
+fdeflate = { version = "=0.3.7", optional = true }
+libdeflater = { version = "=1.27.1", optional = true }
+miniz_oxide = { version = "=0.9.1", features = ["simd"] }
+
+[workspace]

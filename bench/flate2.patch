@@ -1,0 +1,289 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index abf614f..01d8adb 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -19,6 +19,7 @@ and raw deflate streams.
+ exclude = [".*"]
+ 
+ [dependencies]
++blood-deflate = { path = "../..", optional = true, default-features = false }
+ libz-sys = { version = "1.1.20", optional = true, default-features = false }
+ libz-ng-sys = { version = "1.1.16", optional = true }
+ zlib-rs = { version = "0.6.7", optional = true, default-features = false, features = ["rust-allocator"] }
+@@ -44,15 +45,15 @@ harness = false
+ [features]
+ ## The default backend using pure Rust implementation via miniz_oxide.
+ ## This provides a safe, portable compression implementation without requiring a C compiler.
+-default = ["rust_backend", "runtime_detection"]
++default = ["runtime_detection"]
+ 
+ ## Allows runtime feature detection on supported CPU architectures.
+-runtime_detection = ["zlib-rs?/std", "sirocco?/std", "crc32fast?/std"]
++runtime_detection = ["zlib-rs?/std", "sirocco?/std", "blood-deflate?/std", "crc32fast?/std"]
+ 
+ #! ### User-Facing Backend Features
+ #! Choose one of these features to select the compression backend.
+ #! Only one backend should be enabled at a time, or else one will see an unstable order which is currently
+-#! `zlib-ng`, `zlib-rs`, `miniz_oxide`, `sirocco` and which may change at any time.
++#! `zlib-ng`, other C zlib backends, `zlib-rs`, `miniz_oxide`, `sirocco`, `blood-deflate` and which may change at any time.
+ 
+ ## Use the pure Rust `miniz_oxide` backend (default).
+ ## This implementation uses only safe Rust code and doesn't require a C compiler.
+@@ -66,6 +67,10 @@ rust_backend = ["miniz_oxide", "any_impl"]
+ ## It does not require a C compiler but uses `unsafe` Rust for optimization.
+ zlib-rs = ["any_zlib", "dep:zlib-rs"] # zlib-rs uses its own crc32 implementation.
+ 
++## Use the safe Rust `blood-deflate` backend.
++## Only takes effect when no other backend is enabled, so turn off the default features.
++blood-deflate = ["any_impl", "dep:blood-deflate", "dep:crc32fast"]
++
+ ## Use the pure Rust `miniz_oxide` backend.
+ miniz_oxide = ["any_impl", "dep:miniz_oxide", "dep:crc32fast"]
+ 
+diff --git a/src/ffi/blood.rs b/src/ffi/blood.rs
+new file mode 100644
+index 0000000..86b3b46
+--- /dev/null
++++ b/src/ffi/blood.rs
+@@ -0,0 +1,171 @@
++//! Adapt the `blood-deflate` streaming codecs to flate2's slice API.
++
++use super::*;
++use crate::mem;
++use blood_deflate::inflate::{Error, Inflater};
++use blood_deflate::{Encoder, Flush};
++use core::fmt;
++
++pub const MZ_NO_FLUSH: isize = 0;
++pub const MZ_PARTIAL_FLUSH: isize = 1;
++pub const MZ_SYNC_FLUSH: isize = 2;
++pub const MZ_FULL_FLUSH: isize = 3;
++pub const MZ_FINISH: isize = 4;
++pub const MZ_DEFAULT_WINDOW_BITS: core::ffi::c_int = 15;
++
++#[derive(Clone)]
++pub struct ErrorMessage(&'static str);
++
++impl ErrorMessage {
++    pub fn get(&self) -> Option<&str> {
++        Some(self.0)
++    }
++}
++
++fn status(done: bool, progressed: bool) -> Status {
++    if done {
++        Status::StreamEnd
++    } else if progressed {
++        Status::Ok
++    } else {
++        Status::BufError
++    }
++}
++
++pub struct Inflate(Inflater);
++
++impl fmt::Debug for Inflate {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("Inflate")
++            .field("total_in", &self.total_in())
++            .field("total_out", &self.total_out())
++            .finish()
++    }
++}
++
++impl Backend for Inflate {
++    fn total_in(&self) -> u64 {
++        self.0.total_in()
++    }
++
++    fn total_out(&self) -> u64 {
++        self.0.total_out()
++    }
++
++    fn can_read_without_input(&self) -> bool {
++        self.0.can_read_without_input()
++    }
++}
++
++impl InflateBackend for Inflate {
++    fn make(zlib_header: bool, _window_bits: u8) -> Self {
++        // Match miniz and zlib for legacy streams that understate CINFO.
++        Self(Inflater::new_compatible(zlib_header))
++    }
++
++    fn decompress(
++        &mut self,
++        input: &[u8],
++        output: &mut [u8],
++        _flush: FlushDecompress,
++    ) -> Result<Status, DecompressError> {
++        // A short stream, even on Finish, is not a malformed stream. zio
++        // reports UnexpectedEof when no further progress is possible.
++        let before = (self.total_in(), self.total_out());
++        match self.0.decompress(input, output) {
++            Ok(done) => Ok(status(done, before != (self.total_in(), self.total_out()))),
++            Err(Error::NeedDict(id)) => mem::decompress_need_dict(id),
++            Err(error) => mem::decompress_failed(ErrorMessage(error.message())),
++        }
++    }
++
++    fn reset(&mut self, zlib_header: bool) {
++        self.0.reset(zlib_header);
++    }
++}
++
++pub struct Deflate {
++    encoder: Encoder,
++    total_in: u64,
++    total_out: u64,
++    finishing: bool,
++    finished: bool,
++}
++
++impl fmt::Debug for Deflate {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.debug_struct("Deflate")
++            .field("total_in", &self.total_in)
++            .field("total_out", &self.total_out)
++            .finish()
++    }
++}
++
++impl Backend for Deflate {
++    fn total_in(&self) -> u64 {
++        self.total_in
++    }
++
++    fn total_out(&self) -> u64 {
++        self.total_out
++    }
++
++    fn can_read_without_input(&self) -> bool {
++        // zio drains pending bytes with None. At EOF it must use Finish.
++        !self.finishing && self.encoder.has_pending_output()
++    }
++}
++
++impl DeflateBackend for Deflate {
++    fn make(level: Compression, zlib_header: bool, _window_bits: u8) -> Self {
++        Self {
++            encoder: Encoder::new(zlib_header, level.level().min(10) as u8),
++            total_in: 0,
++            total_out: 0,
++            finishing: false,
++            finished: false,
++        }
++    }
++
++    fn compress(
++        &mut self,
++        input: &[u8],
++        output: &mut [u8],
++        flush: FlushCompress,
++    ) -> Result<Status, CompressError> {
++        if self.finished {
++            return Ok(status(
++                flush == FlushCompress::Finish && input.is_empty(),
++                false,
++            ));
++        }
++        if self.finishing && flush != FlushCompress::Finish {
++            return mem::compress_failed(ErrorMessage("stream is being finished"));
++        }
++        if output.is_empty() {
++            // No bytes can be accepted, so Finish must not lock the stream.
++            return Ok(Status::BufError);
++        }
++        let mode = match flush {
++            FlushCompress::None => Flush::None,
++            FlushCompress::Partial => Flush::Partial,
++            FlushCompress::Sync => Flush::Sync,
++            FlushCompress::Full => Flush::Full,
++            FlushCompress::Finish => Flush::Finish,
++        };
++        let p = self.encoder.compress(input, output, mode);
++        self.total_in += p.consumed as u64;
++        self.total_out += p.written as u64;
++        self.finishing = flush == FlushCompress::Finish;
++        self.finished = p.done;
++        Ok(status(p.done, p.consumed != 0 || p.written != 0))
++    }
++
++    fn reset(&mut self) {
++        self.encoder.reset();
++        self.total_in = 0;
++        self.total_out = 0;
++        self.finishing = false;
++        self.finished = false;
++    }
++}
+diff --git a/src/ffi/mod.rs b/src/ffi/mod.rs
+index be8e331..93b86dd 100644
+--- a/src/ffi/mod.rs
++++ b/src/ffi/mod.rs
+@@ -94,9 +94,21 @@ mod sirocco;
+ ))]
+ pub use self::sirocco::*;
+ 
++// Use blood-deflate only when it is the only backend selected.
++#[cfg(all(
++    not(any(feature = "any_zlib", feature = "miniz_oxide", feature = "sirocco")),
++    feature = "blood-deflate"
++))]
++mod blood;
++#[cfg(all(
++    not(any(feature = "any_zlib", feature = "miniz_oxide", feature = "sirocco")),
++    feature = "blood-deflate"
++))]
++pub use self::blood::*;
++
+ // If no backend is enabled, fail fast with a clear error message.
+ #[cfg(not(feature = "any_impl"))]
+-compile_error!("No compression backend selected; enable one of `zlib`, `zlib-ng`, `zlib-rs`, `sirocco`, or the default `rust_backend` feature.");
++compile_error!("No compression backend selected; enable one of `zlib`, `zlib-ng`, `zlib-rs`, `sirocco`, `blood-deflate`, or the default `rust_backend` feature.");
+ 
+ impl core::fmt::Debug for ErrorMessage {
+     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+diff --git a/src/lib.rs b/src/lib.rs
+index e51e7e3..19f741b 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -29,6 +29,9 @@
+ //! * `sirocco` - this implementation uses the `sirocco` crate, a pure Rust DEFLATE
+ //!   implementation in the style of libdeflate.
+ //!
++//! * `blood-deflate` - this implementation uses the `blood-deflate` crate, a DEFLATE
++//!   implementation in safe Rust.
++//!
+ //! Several backends implemented in C are also available.
+ //! These are useful in case you are already using a specific C implementation
+ //! and need the result of compression to be bit-identical.
+@@ -49,9 +52,11 @@
+ //! become active if multiple are selected.
+ //!
+ //! * zlib-ng
++//! * other C zlib backends
+ //! * zlib-rs
+ //! * miniz_oxide
+ //! * sirocco
++//! * blood-deflate
+ //!
+ //! # Organization
+ //!
+diff --git a/src/mem.rs b/src/mem.rs
+index e6f3807..fc63f07 100644
+--- a/src/mem.rs
++++ b/src/mem.rs
+@@ -734,7 +734,11 @@ mod tests {
+ 
+     #[cfg(all(
+         not(feature = "any_zlib"),
+-        any(feature = "miniz_oxide", feature = "sirocco")
++        any(
++            feature = "blood-deflate",
++            feature = "miniz_oxide",
++            feature = "sirocco"
++        )
+     ))]
+     #[test]
+     fn reset_clears_dictionary() {

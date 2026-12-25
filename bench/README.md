@@ -1,0 +1,36 @@
+# DEFLATE engine benchmark
+
+Compares seven DEFLATE engines from Rust on 120 public files.
+
+```
+python3 bench.py
+```
+
+You need Python 3.9, Rust, git, curl, a C compiler and CMake. The first run downloads about 260 MB of files and checks each one against its SHA-256. Five rounds are the default; `--rounds 15` gives steadier numbers. If you stop a run, continue it with `--resume results/NAME`.
+
+## Engines
+
+| Engine | Language | Through flate2 |
+|---|---|---|
+| miniz_oxide | Rust | yes, its default |
+| blood-deflate | Rust | yes, with `flate2.patch` |
+| sirocco | Rust | yes |
+| zlib-rs | Rust | yes |
+| zlib-ng | C | yes |
+| fdeflate | Rust | no. Compresses at one fast level made for PNG data |
+| libdeflate | C | no. Needs the whole input and the whole output in memory |
+
+## Tests
+
+`apps` runs the `png`, `zip` and `tar` crates on flate2, with one engine per build. The files are PNG images, Python wheels, Office documents and packages from crates.io.
+
+`engines` calls each engine directly on the Silesia files, both whole and cut into pieces of 256 bytes to 64 KiB.
+
+## How it measures
+
+- Each process times one engine. The order of the engines rotates every round.
+- Every result is the median over the rounds. The tables give the geometric mean over the files and the total time, because one large file can dominate a total.
+- In the first round, Python's zlib decompresses everything the engines wrote and compares it with the original.
+- `samples.tsv` holds every timing, `builds.jsonl` the exact crate versions and `environment.json` the machine and the hash of every source file.
+
+Close other programs first. On Linux, `BENCH_CPU=3 python3 bench.py` keeps the timed processes on one CPU. Results within about 2% of each other can change order with the next compiler version.

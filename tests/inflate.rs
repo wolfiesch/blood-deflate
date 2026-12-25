@@ -220,7 +220,7 @@ struct Stream {
 impl Stream {
     fn put(&mut self, value: u32, width: usize) {
         for shift in 0..width {
-            if self.bits.is_multiple_of(8) {
+            if self.bits % 8 == 0 {
                 self.data.push(0);
             }
             *self.data.last_mut().unwrap() |= (((value >> shift) & 1) as u8) << (self.bits % 8);

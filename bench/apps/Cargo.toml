@@ -1,0 +1,25 @@
+[package]
+name = "engine-compare"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Exactly one engine per build. ../flate2 has no default engine, because png turns
+# on flate2's defaults and miniz_oxide outranks sirocco.
+[features]
+miniz = ["flate2/rust_backend"]
+blood = ["flate2/blood-deflate"]
+sirocco = ["flate2/sirocco"]
+zlib-rs = ["flate2/zlib-rs"]
+zlib-ng = ["flate2/zlib-ng"]
+
+[dependencies]
+flate2 = "=1.1.11"
+png = "=0.18.1"
+tar = { version = "=0.4.47", default-features = false }
+zip = { version = "=7.4.0", default-features = false, features = ["deflate-flate2"] }
+
+[patch.crates-io]
+flate2 = { path = "../flate2" }
+
+[workspace]

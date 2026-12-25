@@ -1,8 +1,7 @@
 //! Raw DEFLATE (RFC 1951) and zlib (RFC 1950) compression and decompression in safe Rust.
 //!
-//! This is a port of the encoder in the [Blood](https://github.com/anomalyco/blood) standard
-//! library, v0.0.22, with its own level numbers: each level aims to beat other encoders' level of
-//! the same number on both speed and size. Level 10 is the smallest output.
+//! This started as a port of the [Blood](https://github.com/anomalyco/blood) standard library.
+//! Levels go from 0, which stores without compression, to 10, the smallest output. Start with 6.
 //!
 //! ```
 //! let data = b"to be, or not to be, that is the question".repeat(100);
