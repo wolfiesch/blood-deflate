@@ -32,12 +32,19 @@ pub(crate) fn deflate(
     let n = data.len();
     let marks = (n / apart + 4).min(marks);
     let size = n.min(2 * WINDOW);
-    // Separate buffers, and no spare tokens, keep each one within 32 KiB for inputs up to 4 KiB.
-    // macOS can take far longer to allocate anything larger.
     let (mut long, len) = Links::new(size, 0, scratch.blood);
     let (mut short, _) = Links::new(size, 0, scratch.blood);
-    let long_links = zeroed(&mut scratch.links, len);
-    let short_links = zeroed(&mut scratch.short_links, len);
+    // Separate buffers, and no spare tokens, keep each one within 32 KiB for inputs up to 4 KiB.
+    // macOS can take far longer to allocate anything larger. Longer inputs share one buffer:
+    // glibc returns two halves to the system each time they are freed, and must fault them back in.
+    let (long_links, short_links) = if len <= 16 * 1024 {
+        (
+            zeroed(&mut scratch.links, len),
+            zeroed(&mut scratch.short_links, len),
+        )
+    } else {
+        zeroed(&mut scratch.links, 2 * len).split_at_mut(len)
+    };
     // Each token covers at least one byte.
     let cap = n.min(63 * ENC_STRETCH);
     let slab = sized(&mut scratch.slab, cap + marks * SYM_STRIDE);

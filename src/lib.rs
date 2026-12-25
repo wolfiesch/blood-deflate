@@ -144,7 +144,7 @@ pub(crate) struct Scratch {
     pub(crate) learned: Option<u8>,
     /// Hash chains, levels 4 to 10.
     pub(crate) links: Vec<u16>,
-    /// The second hash chain of levels 4 to 6.
+    /// The second hash chain of levels 4 to 6, for small inputs.
     pub(crate) short_links: Vec<u16>,
     /// Tokens, histogram snapshots and the fast levels' hash tables.
     pub(crate) slab: Vec<u32>,
