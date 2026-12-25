@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 602" width="840" height="602" role="img" aria-labelledby="speed-title speed-desc">
+<title id="speed-title">Speed compared with miniz_oxide</title>
+<desc id="speed-desc">AMD Ryzen 9 9950X3D, Decompress: blood-deflate 2.59x, sirocco 2.12x, zlib-rs 1.60x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 1: blood-deflate 1.83x, sirocco 1.28x, zlib-rs 1.53x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 6: blood-deflate 3.94x, sirocco 2.92x, zlib-rs 2.13x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 9: blood-deflate 4.47x, sirocco 4.28x, zlib-rs 1.32x, miniz_oxide 1.00x. Apple M1, Decompress: blood-deflate 2.82x, sirocco 2.45x, zlib-rs 1.60x, miniz_oxide 1.00x. Apple M1, Compress, level 1: blood-deflate 1.73x, sirocco 1.27x, zlib-rs 1.34x, miniz_oxide 1.00x. Apple M1, Compress, level 6: blood-deflate 3.26x, sirocco 2.75x, zlib-rs 1.83x, miniz_oxide 1.00x. Apple M1, Compress, level 9: blood-deflate 3.94x, sirocco 4.09x, zlib-rs 1.26x, miniz_oxide 1.00x.</desc>
+<style>
+text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
+.title { font-size: 18px; font-weight: 600 }
+.head { font-weight: 600 }
+.small { font-size: 12px }
+.soft { fill: #59636e }
+.card { fill: #ffffff; stroke: #d1d9e0 }
+.grid { stroke: #e4e8ec }
+.axis { stroke: #818b98 }
+.blood { --c: #c4302b }
+.sirocco { --c: #57606a }
+.zlib-rs { --c: #8c959f }
+.miniz { --c: #b9c0c8 }
+.bar, .dot { fill: var(--c) }
+.path { stroke: var(--c); fill: none; stroke-width: 2 }
+text.blood { fill: #c4302b; font-weight: 600 }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc }
+  .soft { fill: #9198a1 }
+  .card { fill: #0d1117; stroke: #3d444d }
+  .grid { stroke: #262c34 }
+  .axis { stroke: #656c76 }
+  .blood { --c: #ff6a60 }
+  .sirocco { --c: #b1bac4 }
+  .zlib-rs { --c: #7d8590 }
+  .miniz { --c: #545d68 }
+  text.blood { fill: #ff6a60 }
+}
+</style>
+<rect x="0.5" y="0.5" width="839" height="601" rx="8" class="card"/>
+<text x="24.0" y="36.0" class="title" text-anchor="start">Speed compared with miniz_oxide</text>
+<text x="24.0" y="58.0" class="soft" text-anchor="start">How many times as fast as flate2&#x27;s default engine. Longer bars are faster.</text>
+<text x="136.0" y="88.0" class="head" text-anchor="start">AMD Ryzen 9 9950X3D</text>
+<text x="24.0" y="120.0" class="head" text-anchor="start">Decompress</text>
+<line x1="192.0" y1="127.0" x2="192.0" y2="207.0" class="axis"/>
+<text x="24.0" y="141.0" class="blood" text-anchor="start">blood-deflate</text>
+<rect x="136" y="130" width="144.8" height="14" rx="2" class="bar blood"/>
+<text x="286.8" y="141.0" class="blood" text-anchor="start">2.59x</text>
+<text x="24.0" y="161.0" class="" text-anchor="start">sirocco</text>
+<rect x="136" y="150" width="118.8" height="14" rx="2" class="bar sirocco"/>
+<text x="260.8" y="161.0" class="soft" text-anchor="start">2.12x</text>
+<text x="24.0" y="181.0" class="" text-anchor="start">zlib-rs</text>
+<rect x="136" y="170" width="89.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="231.5" y="181.0" class="soft" text-anchor="start">1.60x</text>
+<text x="24.0" y="201.0" class="" text-anchor="start">miniz_oxide</text>
+<rect x="136" y="190" width="56.0" height="14" rx="2" class="bar miniz"/>
+<text x="198.0" y="201.0" class="soft" text-anchor="start">1.00x</text>
+<text x="24.0" y="236.0" class="head" text-anchor="start">Compress, level 1</text>
+<line x1="192.0" y1="243.0" x2="192.0" y2="323.0" class="axis"/>
+<text x="24.0" y="257.0" class="blood" text-anchor="start">blood-deflate</text>
+<rect x="136" y="246" width="102.6" height="14" rx="2" class="bar blood"/>
+<text x="244.6" y="257.0" class="blood" text-anchor="start">1.83x</text>
+<text x="24.0" y="277.0" class="" text-anchor="start">sirocco</text>
+<rect x="136" y="266" width="71.9" height="14" rx="2" class="bar sirocco"/>
+<text x="213.9" y="277.0" class="soft" text-anchor="start">1.28x</text>
+<text x="24.0" y="297.0" class="" text-anchor="start">zlib-rs</text>
+<rect x="136" y="286" width="85.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="227.9" y="297.0" class="soft" text-anchor="start">1.53x</text>
+<text x="24.0" y="317.0" class="" text-anchor="start">miniz_oxide</text>
+<rect x="136" y="306" width="56.0" height="14" rx="2" class="bar miniz"/>
+<text x="198.0" y="317.0" class="soft" text-anchor="start">1.00x</text>
+<text x="24.0" y="352.0" class="head" text-anchor="start">Compress, level 6</text>
+<line x1="192.0" y1="359.0" x2="192.0" y2="439.0" class="axis"/>
+<text x="24.0" y="373.0" class="blood" text-anchor="start">blood-deflate</text>
+<rect x="136" y="362" width="220.8" height="14" rx="2" class="bar blood"/>
+<text x="362.8" y="373.0" class="blood" text-anchor="start">3.94x</text>
+<text x="24.0" y="393.0" class="" text-anchor="start">sirocco</text>
+<rect x="136" y="382" width="163.3" height="14" rx="2" class="bar sirocco"/>
+<text x="305.3" y="393.0" class="soft" text-anchor="start">2.92x</text>
+<text x="24.0" y="413.0" class="" text-anchor="start">zlib-rs</text>
+<rect x="136" y="402" width="119.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="261.2" y="413.0" class="soft" text-anchor="start">2.13x</text>
+<text x="24.0" y="433.0" class="" text-anchor="start">miniz_oxide</text>
+<rect x="136" y="422" width="56.0" height="14" rx="2" class="bar miniz"/>
+<text x="198.0" y="433.0" class="soft" text-anchor="start">1.00x</text>
+<text x="24.0" y="468.0" class="head" text-anchor="start">Compress, level 9</text>
+<line x1="192.0" y1="475.0" x2="192.0" y2="555.0" class="axis"/>
+<text x="24.0" y="489.0" class="blood" text-anchor="start">blood-deflate</text>
+<rect x="136" y="478" width="250.3" height="14" rx="2" class="bar blood"/>
+<text x="392.3" y="489.0" class="blood" text-anchor="start">4.47x</text>
+<text x="24.0" y="509.0" class="" text-anchor="start">sirocco</text>
+<rect x="136" y="498" width="239.6" height="14" rx="2" class="bar sirocco"/>
+<text x="381.6" y="509.0" class="soft" text-anchor="start">4.28x</text>
+<text x="24.0" y="529.0" class="" text-anchor="start">zlib-rs</text>
+<rect x="136" y="518" width="74.1" height="14" rx="2" class="bar zlib-rs"/>
+<text x="216.1" y="529.0" class="soft" text-anchor="start">1.32x</text>
+<text x="24.0" y="549.0" class="" text-anchor="start">miniz_oxide</text>
+<rect x="136" y="538" width="56.0" height="14" rx="2" class="bar miniz"/>
+<text x="198.0" y="549.0" class="soft" text-anchor="start">1.00x</text>
+<text x="492.0" y="88.0" class="head" text-anchor="start">Apple M1</text>
+<line x1="548.0" y1="127.0" x2="548.0" y2="207.0" class="axis"/>
+<rect x="492" y="130" width="158.1" height="14" rx="2" class="bar blood"/>
+<text x="656.1" y="141.0" class="blood" text-anchor="start">2.82x</text>
+<rect x="492" y="150" width="137.0" height="14" rx="2" class="bar sirocco"/>
+<text x="635.0" y="161.0" class="soft" text-anchor="start">2.45x</text>
+<rect x="492" y="170" width="89.8" height="14" rx="2" class="bar zlib-rs"/>
+<text x="587.8" y="181.0" class="soft" text-anchor="start">1.60x</text>
+<rect x="492" y="190" width="56.0" height="14" rx="2" class="bar miniz"/>
+<text x="554.0" y="201.0" class="soft" text-anchor="start">1.00x</text>
+<line x1="548.0" y1="243.0" x2="548.0" y2="323.0" class="axis"/>
+<rect x="492" y="246" width="96.7" height="14" rx="2" class="bar blood"/>
+<text x="594.7" y="257.0" class="blood" text-anchor="start">1.73x</text>
+<rect x="492" y="266" width="70.9" height="14" rx="2" class="bar sirocco"/>
+<text x="568.9" y="277.0" class="soft" text-anchor="start">1.27x</text>
+<rect x="492" y="286" width="75.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="573.2" y="297.0" class="soft" text-anchor="start">1.34x</text>
+<rect x="492" y="306" width="56.0" height="14" rx="2" class="bar miniz"/>
+<text x="554.0" y="317.0" class="soft" text-anchor="start">1.00x</text>
+<line x1="548.0" y1="359.0" x2="548.0" y2="439.0" class="axis"/>
+<rect x="492" y="362" width="182.4" height="14" rx="2" class="bar blood"/>
+<text x="680.4" y="373.0" class="blood" text-anchor="start">3.26x</text>
+<rect x="492" y="382" width="153.8" height="14" rx="2" class="bar sirocco"/>
+<text x="651.8" y="393.0" class="soft" text-anchor="start">2.75x</text>
+<rect x="492" y="402" width="102.7" height="14" rx="2" class="bar zlib-rs"/>
+<text x="600.7" y="413.0" class="soft" text-anchor="start">1.83x</text>
+<rect x="492" y="422" width="56.0" height="14" rx="2" class="bar miniz"/>
+<text x="554.0" y="433.0" class="soft" text-anchor="start">1.00x</text>
+<line x1="548.0" y1="475.0" x2="548.0" y2="555.0" class="axis"/>
+<rect x="492" y="478" width="220.5" height="14" rx="2" class="bar blood"/>
+<text x="718.5" y="489.0" class="blood" text-anchor="start">3.94x</text>
+<rect x="492" y="498" width="229.1" height="14" rx="2" class="bar sirocco"/>
+<text x="727.1" y="509.0" class="soft" text-anchor="start">4.09x</text>
+<rect x="492" y="518" width="70.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="568.3" y="529.0" class="soft" text-anchor="start">1.26x</text>
+<rect x="492" y="538" width="56.0" height="14" rx="2" class="bar miniz"/>
+<text x="554.0" y="549.0" class="soft" text-anchor="start">1.00x</text>
+<text x="24.0" y="584.0" class="soft small" text-anchor="start">blood-deflate 0.1.0 through flate2, 84 real files (packages, ZIP files and PNG images), 1 thread, 10 and 8 rounds.</text>
+</svg>
