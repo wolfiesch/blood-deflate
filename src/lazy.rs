@@ -30,6 +30,7 @@ pub(crate) fn deflate(
         _ => (3, 1_024, 68),
     };
     let n = data.len();
+    let marks = (n / apart + 4).min(marks);
     let size = n.min(2 * WINDOW);
     let (mut long, long_len) = Links::new(size, 0, scratch.blood);
     let (mut short, short_len) = Links::new(size, long_len, scratch.blood);
