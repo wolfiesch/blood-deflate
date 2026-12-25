@@ -1,0 +1,324 @@
+# blood-deflate as a flate2 backend: measurements
+
+This compares blood-deflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
+
+## Reproduce it
+
+```
+python3 bench/bench.py
+```
+
+The script downloads 120 public files, checks their SHA-256, builds every engine, times them in rotating order and checks each output with zlib. Every number in "Real files and Silesia" comes from it.
+
+The tables come from these runs:
+
+- AMD Ryzen 9 9950X3D: commit `c3354e455`, rustc 1.100.0, 10 rounds, timed processes pinned to CPU 11.
+- Apple M1: commit `c3354e455`, rustc 1.100.0, 8 rounds.
+
+These machines also do other work. A process counts only if it started at a 1-minute load average of 4 or less. Others were discarded and repeated, whatever their timings.
+
+## Real files and Silesia
+
+Each cell is the speed of blood-deflate relative to that engine, as geometric mean over the files / total time. Above 1.00, blood-deflate is faster. For compression, the percentage is the size of its output against that engine's; minus means smaller.
+
+Each piece gets a new compressor or decompressor. All engines except fdeflate and libdeflate run through flate2.
+
+fdeflate compresses at a single fast level, so it appears only at level 1. fdeflate and libdeflate have no flate2 backend. libdeflate needs the whole input and output in memory, so it cannot serve flate2's streaming interface.
+
+### AMD Ryzen 9 9950X3D, 10 rounds
+
+**Real files, decompression**
+
+| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+|---|---|---|---|---|---|
+| Unpack .crate files | 2639 | 3.30 / 2.59 | 1.88 / 1.56 | 1.39 / 1.25 | 1.85 / 1.52 |
+| Unpack .crate files, 8 KiB reads | 3100 | 3.51 / 2.87 | 2.64 / 2.11 | 1.42 / 1.31 | 2.67 / 2.21 |
+| Unzip wheels and Office files | 1664 | 2.18 / 2.10 | 1.29 / 1.30 | 1.00 / 1.00 | 1.30 / 1.30 |
+| Decompress PNG data | 3117 | 2.47 / 2.69 | 1.70 / 1.93 | 1.28 / 1.39 | 1.57 / 1.80 |
+
+**Real files, compression**
+
+| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+|---|---|---|---|---|---|---|
+| Make .crate files | 1 | 1009 | 2.15 / 2.08, -15.1% | 1.20 / 1.18, -19.8% | 1.51 / 1.50, +0.3% | 1.34 / 1.36, -19.8% |
+| Make .crate files | 6 | 403 | 4.30 / 4.72, +0.3% | 2.07 / 2.07, -0.8% | 1.47 / 1.39, -0.4% | 2.08 / 2.08, -0.8% |
+| Make .crate files | 9 | 198 | 3.92 / 4.32, -3.8% | 2.33 / 2.16, -3.8% | 1.05 / 0.95, -3.6% | 2.66 / 2.43, -3.8% |
+| Make ZIP files | 1 | 767 | 1.84 / 1.95, -8.5% | 1.16 / 1.46, -16.2% | 1.42 / 1.43, +0.3% | 1.19 / 1.54, -16.2% |
+| Make ZIP files | 6 | 310 | 2.92 / 3.15, +0.1% | 1.76 / 1.88, -0.3% | 1.30 / 1.36, -0.0% | 1.76 / 1.87, -0.3% |
+| Make ZIP files | 9 | 186 | 2.63 / 2.98, -1.9% | 1.78 / 1.97, -2.0% | 0.95 / 1.00, -1.7% | 2.01 / 2.21, -2.0% |
+| Write PNG files | 1 | 994 | 1.64 / 1.73, -8.8% | 1.22 / 1.35, -27.7% | 1.38 / 1.43, -1.8% | 1.25 / 1.36, -27.7% |
+| Write PNG files | 6 | 467 | 4.55 / 5.91, +0.0% | 1.78 / 2.08, -0.1% | 1.31 / 1.50, -0.4% | 1.72 / 2.01, -0.1% |
+| Write PNG files | 9 | 309 | 6.95 / 8.02, -2.4% | 6.63 / 7.18, -1.1% | 1.11 / 1.30, -2.7% | 7.22 / 7.77, -1.1% |
+
+**Silesia, whole and in pieces, decompression**
+
+| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+|---|---|---|---|---|---|---|---|
+| Decompress Silesia | 2370 | 3.08 / 3.04 | 1.81 / 1.79 | 1.52 / 1.51 | 1.89 / 1.86 | 2.06 / 2.02 | 1.40 / 1.43 |
+| Decompress pieces of 256 bytes | 181 | 2.04 / 2.01 | 1.34 / 1.41 | 0.75 / 0.78 | 1.08 / 1.26 | 1.48 / 1.64 | 0.74 / 0.79 |
+| Decompress pieces of 1024 bytes | 378 | 1.91 / 1.89 | 1.35 / 1.36 | 0.88 / 0.88 | 1.22 / 1.22 | 1.39 / 1.36 | 0.89 / 0.89 |
+| Decompress pieces of 4096 bytes | 701 | 1.89 / 1.87 | 1.27 / 1.27 | 0.94 / 0.94 | 1.23 / 1.23 | 1.29 / 1.28 | 0.97 / 0.97 |
+| Decompress pieces of 65536 bytes | 2109 | 2.95 / 2.92 | 1.77 / 1.74 | 1.46 / 1.45 | 1.83 / 1.80 | 1.96 / 1.93 | 1.33 / 1.36 |
+
+**Silesia, whole and in pieces, compression**
+
+| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+|---|---|---|---|---|---|---|---|---|
+| Compress Silesia | 1 | 678 | 2.23 / 2.25, -13.7% | 1.54 / 1.52, -19.7% | 1.47 / 1.46, -1.9% | 1.57 / 1.55, -19.7% | 0.41 / 0.42, -71.6% | 1.88 / 1.84, +2.9% |
+| Compress Silesia | 6 | 297 | 6.12 / 6.22, +0.7% | 2.46 / 2.42, -0.5% | 1.65 / 1.62, -0.4% | 2.40 / 2.38, -0.5% |  | 1.63 / 1.60, +1.6% |
+| Compress Silesia | 9 | 167 | 5.56 / 6.13, -3.3% | 2.91 / 3.12, -3.0% | 1.25 / 1.22, -3.9% | 3.29 / 3.48, -3.0% |  | 1.72 / 1.86, -1.8% |
+| Compress pieces of 256 bytes | 6 | 66 | 1.61 / 1.61, -2.3% | 1.97 / 1.98, -1.1% | 1.25 / 1.24, -1.0% | 1.81 / 1.85, -1.1% |  | 1.51 / 1.49, -0.1% |
+| Compress pieces of 1024 bytes | 6 | 102 | 1.28 / 1.26, +0.0% | 1.40 / 1.40, -1.5% | 0.91 / 0.90, -1.3% | 1.49 / 1.54, -1.5% |  | 0.96 / 0.95, +0.1% |
+| Compress pieces of 4096 bytes | 6 | 195 | 2.01 / 2.01, +1.0% | 1.52 / 1.52, -1.3% | 1.12 / 1.13, -0.9% | 1.64 / 1.66, -1.3% |  | 1.19 / 1.19, +1.3% |
+| Compress pieces of 65536 bytes | 6 | 280 | 4.56 / 4.59, +0.5% | 2.11 / 2.10, -1.0% | 1.50 / 1.49, -0.6% | 2.09 / 2.08, -1.0% |  | 1.49 / 1.48, +1.3% |
+
+### Apple M1, 8 rounds
+
+**Real files, decompression**
+
+| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+|---|---|---|---|---|---|
+| Unpack .crate files | 2203 | 3.88 / 3.59 | 2.08 / 1.91 | 1.29 / 1.23 | 2.39 / 2.17 |
+| Unpack .crate files, 8 KiB reads | 2139 | 3.92 / 3.51 | 2.63 / 2.45 | 1.30 / 1.22 | 2.98 / 2.70 |
+| Unzip wheels and Office files | 1101 | 2.54 / 2.47 | 1.42 / 1.42 | 1.01 / 1.00 | 1.59 / 1.61 |
+| Decompress PNG data | 1995 | 2.45 / 2.63 | 1.82 / 2.05 | 1.17 / 1.26 | 2.63 / 2.66 |
+
+**Real files, compression**
+
+| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+|---|---|---|---|---|---|---|
+| Make .crate files | 1 | 653 | 1.93 / 1.88, -15.1% | 1.30 / 1.34, -19.8% | 1.37 / 1.35, +0.3% | 1.37 / 1.41, -19.8% |
+| Make .crate files | 6 | 279 | 3.48 / 3.80, +0.3% | 1.94 / 1.96, -0.8% | 1.24 / 1.21, -0.4% | 1.68 / 1.71, -0.8% |
+| Make .crate files | 9 | 136 | 3.38 / 3.56, -3.8% | 2.16 / 1.97, -3.8% | 0.94 / 0.87, -3.6% | 2.19 / 1.99, -3.8% |
+| Make ZIP files | 1 | 499 | 1.79 / 1.91, -8.5% | 1.26 / 1.56, -16.2% | 1.39 / 1.40, +0.3% | 1.22 / 1.55, -16.2% |
+| Make ZIP files | 6 | 209 | 2.53 / 2.74, +0.1% | 1.68 / 1.81, -0.3% | 1.16 / 1.19, -0.0% | 1.45 / 1.60, -0.3% |
+| Make ZIP files | 9 | 125 | 2.35 / 2.65, -1.9% | 1.63 / 1.80, -2.0% | 0.88 / 0.90, -1.7% | 1.62 / 1.81, -2.0% |
+| Write PNG files | 1 | 626 | 1.56 / 1.66, -8.8% | 1.29 / 1.41, -27.7% | 1.34 / 1.39, -1.8% | 1.56 / 1.64, -27.7% |
+| Write PNG files | 6 | 308 | 3.68 / 4.49, +0.0% | 1.74 / 1.97, -0.1% | 1.17 / 1.30, -0.4% | 1.65 / 1.81, -0.1% |
+| Write PNG files | 9 | 208 | 6.16 / 6.78, -2.4% | 6.21 / 6.63, -1.1% | 1.04 / 1.17, -2.7% | 6.44 / 6.90, -1.1% |
+
+**Silesia, whole and in pieces, decompression**
+
+| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+|---|---|---|---|---|---|---|---|
+| Decompress Silesia | 1525 | 3.37 / 3.30 | 2.03 / 1.99 | 1.35 / 1.33 | 2.81 / 2.72 | 1.81 / 1.77 | 1.15 / 1.17 |
+| Decompress pieces of 256 bytes | 114 | 2.20 / 2.20 | 1.22 / 1.29 | 0.79 / 0.81 | 1.08 / 1.23 | 1.67 / 1.81 | 0.73 / 0.75 |
+| Decompress pieces of 1024 bytes | 256 | 2.10 / 2.06 | 1.34 / 1.35 | 0.93 / 0.92 | 1.40 / 1.40 | 1.56 / 1.53 | 0.86 / 0.86 |
+| Decompress pieces of 4096 bytes | 494 | 2.10 / 2.05 | 1.40 / 1.41 | 0.96 / 0.96 | 1.63 / 1.62 | 1.39 / 1.36 | 0.94 / 0.95 |
+| Decompress pieces of 65536 bytes | 1356 | 3.18 / 3.15 | 1.95 / 1.92 | 1.30 / 1.29 | 2.62 / 2.57 | 1.74 / 1.71 | 1.12 / 1.14 |
+
+**Silesia, whole and in pieces, compression**
+
+| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+|---|---|---|---|---|---|---|---|---|
+| Compress Silesia | 1 | 490 | 2.11 / 2.13, -13.7% | 1.69 / 1.67, -19.7% | 1.45 / 1.44, -1.9% | 1.92 / 1.89, -19.7% | 0.40 / 0.41, -71.6% | 1.77 / 1.75, +2.9% |
+| Compress Silesia | 6 | 206 | 4.69 / 4.83, +0.7% | 2.30 / 2.27, -0.5% | 1.41 / 1.39, -0.4% | 2.07 / 2.04, -0.5% |  | 1.53 / 1.51, +1.6% |
+| Compress Silesia | 9 | 118 | 4.33 / 5.03, -3.3% | 2.63 / 2.86, -3.0% | 1.12 / 1.10, -3.9% | 2.74 / 2.96, -3.0% |  | 1.75 / 2.00, -1.8% |
+| Compress pieces of 256 bytes | 6 | 46 | 6.54 / 8.27, -2.3% | 2.27 / 2.27, -1.1% | 1.19 / 1.19, -1.0% | 1.78 / 1.82, -1.1% |  | 1.90 / 1.88, -0.1% |
+| Compress pieces of 1024 bytes | 6 | 71 | 3.43 / 3.86, +0.0% | 1.54 / 1.54, -1.5% | 0.86 / 0.85, -1.3% | 1.41 / 1.45, -1.5% |  | 1.07 / 1.06, +0.1% |
+| Compress pieces of 4096 bytes | 6 | 64 | 1.81 / 1.53, +1.0% | 0.92 / 0.77, -1.3% | 0.59 / 0.49, -0.9% | 0.85 / 0.72, -1.3% |  | 0.66 / 0.54, +1.3% |
+| Compress pieces of 65536 bytes | 6 | 180 | 3.33 / 3.51, +0.5% | 1.80 / 1.85, -1.0% | 1.16 / 1.19, -0.6% | 1.61 / 1.66, -1.0% |  | 1.25 / 1.28, +1.3% |
+
+## flate2's own benchmark
+
+`benches/backends.rs`, unmodified, on Silesia. Each number is the median of five runs. Output sizes are in parentheses, summed over all files or all small streams of that size.
+
+**AMD Ryzen 9 9950X3D, whole files, MB/s (higher is better)**
+
+| Case | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+|---|---|---|---|---|
+| compress level 1, Compress | 308 (87.6 MB) | 469 (94.1 MB) | 471 (77.1 MB) | 712 (75.6 MB) |
+| compress level 6, Compress | 48 (68.1 MB) | 122 (68.9 MB) | 182 (68.9 MB) | 300 (68.6 MB) |
+| compress level 9, Compress | 27 (67.8 MB) | 54 (67.6 MB) | 135 (68.2 MB) | 170 (65.5 MB) |
+| compress level 6, write::DeflateEncoder, 64 KiB | 48 (68.1 MB) | 122 (68.9 MB) | 183 (68.9 MB) | 295 (68.6 MB) |
+| decompress, one decompress_vec | 784 | 1378 | 1536 | 2315 |
+| decompress, read::DeflateDecoder, 64 KiB | 726 | 1209 | 1566 | 2375 |
+
+**AMD Ryzen 9 9950X3D, small streams, ns per stream (lower is better)**
+
+| Case | Bytes | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+|---|---|---|---|---|---|
+| compress, fresh | 64 | 3719 (15947 KB) | 4130 (14638 KB) | 2645 (14630 KB) | 1391 (14329 KB) |
+| compress, reset | 64 | 3130 (15947 KB) | 3183 (14638 KB) | 1530 (14630 KB) | 1361 (14329 KB) |
+| decompress, fresh | 64 | 1261 | 572 | 337 | 544 |
+| decompress, reset | 64 | 758 | 379 | 231 | 263 |
+| compress, fresh | 256 | 6020 (11639 KB) | 7304 (11487 KB) | 4528 (11474 KB) | 3795 (11351 KB) |
+| compress, reset | 256 | 5474 (11639 KB) | 6187 (11487 KB) | 3365 (11474 KB) | 3738 (11351 KB) |
+| decompress, fresh | 256 | 2762 | 1940 | 1094 | 1386 |
+| decompress, reset | 256 | 2254 | 1734 | 985 | 1092 |
+| compress, fresh | 1024 | 12512 (9233 KB) | 13911 (9383 KB) | 8954 (9359 KB) | 9882 (9236 KB) |
+| compress, reset | 1024 | 11832 (9233 KB) | 12606 (9383 KB) | 7566 (9359 KB) | 9835 (9236 KB) |
+| decompress, fresh | 1024 | 5057 | 3603 | 2360 | 2671 |
+| decompress, reset | 1024 | 4533 | 3381 | 2248 | 2368 |
+| compress, fresh | 4096 | 41979 (7892 KB) | 31826 (8073 KB) | 23463 (8039 KB) | 20870 (7972 KB) |
+| compress, reset | 4096 | 41173 (7892 KB) | 30520 (8073 KB) | 22038 (8039 KB) | 20208 (7972 KB) |
+| decompress, fresh | 4096 | 10760 | 7277 | 5478 | 5743 |
+| decompress, reset | 4096 | 10270 | 7065 | 5351 | 5430 |
+| compress, fresh | 16384 | 197716 (7023 KB) | 108647 (7184 KB) | 89793 (7163 KB) | 68497 (7105 KB) |
+| compress, reset | 16384 | 196731 (7023 KB) | 107685 (7184 KB) | 88308 (7163 KB) | 67651 (7105 KB) |
+| decompress, fresh | 16384 | 29981 | 19153 | 15508 | 13902 |
+| decompress, reset | 16384 | 29463 | 18895 | 15378 | 13587 |
+| compress, fresh | 65536 | 1181358 (6409 KB) | 540718 (6522 KB) | 379923 (6517 KB) | 246134 (6461 KB) |
+| compress, reset | 65536 | 1180560 (6409 KB) | 539739 (6522 KB) | 376437 (6517 KB) | 243304 (6461 KB) |
+| decompress, fresh | 65536 | 97433 | 59016 | 49937 | 32379 |
+| decompress, reset | 65536 | 96936 | 58775 | 49782 | 32076 |
+
+**Apple M1, whole files, MB/s (higher is better)**
+
+| Case | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+|---|---|---|---|---|
+| compress level 1, Compress | 230 (87.6 MB) | 296 (94.1 MB) | 342 (77.1 MB) | 501 (75.6 MB) |
+| compress level 6, Compress | 42 (68.1 MB) | 91 (68.9 MB) | 149 (68.9 MB) | 207 (68.6 MB) |
+| compress level 9, Compress | 23 (67.8 MB) | 41 (67.6 MB) | 107 (68.2 MB) | 119 (65.5 MB) |
+| compress level 6, write::DeflateEncoder, 64 KiB | 42 (68.1 MB) | 90 (68.9 MB) | 147 (68.9 MB) | 204 (68.6 MB) |
+| decompress, one decompress_vec | 460 | 783 | 1146 | 1561 |
+| decompress, read::DeflateDecoder, 64 KiB | 424 | 718 | 1130 | 1489 |
+
+**Apple M1, small streams, ns per stream (lower is better)**
+
+| Case | Bytes | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+|---|---|---|---|---|---|
+| compress, fresh | 64 | 9170 (15947 KB) | 9884 (14638 KB) | 5202 (14630 KB) | 2174 (14329 KB) |
+| compress, reset | 64 | 6752 (15947 KB) | 6112 (14638 KB) | 2237 (14630 KB) | 2141 (14329 KB) |
+| decompress, fresh | 64 | 2688 | 1127 | 730 | 1369 |
+| decompress, reset | 64 | 1617 | 533 | 342 | 377 |
+| compress, fresh | 256 | 11367 (11639 KB) | 13846 (11487 KB) | 7379 (11474 KB) | 5540 (11351 KB) |
+| compress, reset | 256 | 9465 (11639 KB) | 10084 (11487 KB) | 4502 (11474 KB) | 5480 (11351 KB) |
+| decompress, fresh | 256 | 5191 | 2979 | 1849 | 2522 |
+| decompress, reset | 256 | 4124 | 2466 | 1487 | 1575 |
+| compress, fresh | 1024 | 19830 (9233 KB) | 22367 (9383 KB) | 12706 (9359 KB) | 14263 (9236 KB) |
+| compress, reset | 1024 | 18228 (9233 KB) | 19475 (9383 KB) | 10060 (9359 KB) | 14179 (9236 KB) |
+| decompress, fresh | 1024 | 8516 | 5471 | 3699 | 4187 |
+| decompress, reset | 1024 | 7505 | 5009 | 3323 | 3339 |
+| compress, fresh | 4096 | 66199 (7892 KB) | 48907 (8073 KB) | 31642 (8039 KB) | 29722 (7972 KB) |
+| compress, reset | 4096 | 59499 (7892 KB) | 46047 (8073 KB) | 28904 (8039 KB) | 28427 (7972 KB) |
+| decompress, fresh | 4096 | 17032 | 11638 | 7900 | 8260 |
+| decompress, reset | 4096 | 16181 | 11234 | 7533 | 7549 |
+| compress, fresh | 16384 | 301965 (7023 KB) | 159344 (7184 KB) | 111838 (7163 KB) | 102654 (7105 KB) |
+| compress, reset | 16384 | 275110 (7023 KB) | 157091 (7184 KB) | 108965 (7163 KB) | 90328 (7105 KB) |
+| decompress, fresh | 16384 | 48187 | 32114 | 21774 | 20546 |
+| decompress, reset | 16384 | 47414 | 31727 | 21410 | 19924 |
+| compress, fresh | 65536 | 1612173 (6409 KB) | 737217 (6522 KB) | 469674 (6517 KB) | 382261 (6461 KB) |
+| compress, reset | 65536 | 1591066 (6409 KB) | 734230 (6522 KB) | 461427 (6517 KB) | 348589 (6461 KB) |
+| decompress, fresh | 65536 | 163275 | 103002 | 69544 | 51907 |
+| decompress, reset | 65536 | 161509 | 102669 | 69135 | 51044 |
+
+## Where blood-deflate loses
+
+Every case above in which it is slower by either measure, or writes more bytes. Generated from the same data.
+
+**Larger output**
+
+- AMD Ryzen 9 9950X3D: Make .crate files, level 1, against sirocco: +0.3%
+- AMD Ryzen 9 9950X3D: Make .crate files, level 6, against miniz_oxide: +0.3%
+- AMD Ryzen 9 9950X3D: Make ZIP files, level 1, against sirocco: +0.3%
+- AMD Ryzen 9 9950X3D: Make ZIP files, level 6, against miniz_oxide: +0.1%
+- AMD Ryzen 9 9950X3D: Compress Silesia, level 1, against libdeflate (C): +2.9%
+- AMD Ryzen 9 9950X3D: Compress Silesia, level 6, against miniz_oxide: +0.7%
+- AMD Ryzen 9 9950X3D: Compress Silesia, level 6, against libdeflate (C): +1.6%
+- AMD Ryzen 9 9950X3D: Compress pieces of 1024 bytes, level 6, against libdeflate (C): +0.1%
+- AMD Ryzen 9 9950X3D: Compress pieces of 4096 bytes, level 6, against miniz_oxide: +1.0%
+- AMD Ryzen 9 9950X3D: Compress pieces of 4096 bytes, level 6, against libdeflate (C): +1.3%
+- AMD Ryzen 9 9950X3D: Compress pieces of 65536 bytes, level 6, against miniz_oxide: +0.5%
+- AMD Ryzen 9 9950X3D: Compress pieces of 65536 bytes, level 6, against libdeflate (C): +1.3%
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress level 6, Compress, against miniz_oxide: +0.7%
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress level 6, write::DeflateEncoder, 64 KiB, against miniz_oxide: +0.7%
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, fresh, 4096 bytes, against miniz_oxide: +1.0%
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, reset, 4096 bytes, against miniz_oxide: +1.0%
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, fresh, 16384 bytes, against miniz_oxide: +1.2%
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, reset, 16384 bytes, against miniz_oxide: +1.2%
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, fresh, 65536 bytes, against miniz_oxide: +0.8%
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, reset, 65536 bytes, against miniz_oxide: +0.8%
+- Apple M1: Make .crate files, level 1, against sirocco: +0.3%
+- Apple M1: Make .crate files, level 6, against miniz_oxide: +0.3%
+- Apple M1: Make ZIP files, level 1, against sirocco: +0.3%
+- Apple M1: Make ZIP files, level 6, against miniz_oxide: +0.1%
+- Apple M1: Compress Silesia, level 1, against libdeflate (C): +2.9%
+- Apple M1: Compress Silesia, level 6, against miniz_oxide: +0.7%
+- Apple M1: Compress Silesia, level 6, against libdeflate (C): +1.6%
+- Apple M1: Compress pieces of 1024 bytes, level 6, against libdeflate (C): +0.1%
+- Apple M1: Compress pieces of 4096 bytes, level 6, against miniz_oxide: +1.0%
+- Apple M1: Compress pieces of 4096 bytes, level 6, against libdeflate (C): +1.3%
+- Apple M1: Compress pieces of 65536 bytes, level 6, against miniz_oxide: +0.5%
+- Apple M1: Compress pieces of 65536 bytes, level 6, against libdeflate (C): +1.3%
+- Apple M1, flate2's benchmark: compress level 6, Compress, against miniz_oxide: +0.7%
+- Apple M1, flate2's benchmark: compress level 6, write::DeflateEncoder, 64 KiB, against miniz_oxide: +0.7%
+- Apple M1, flate2's benchmark: compress, fresh, 4096 bytes, against miniz_oxide: +1.0%
+- Apple M1, flate2's benchmark: compress, reset, 4096 bytes, against miniz_oxide: +1.0%
+- Apple M1, flate2's benchmark: compress, fresh, 16384 bytes, against miniz_oxide: +1.2%
+- Apple M1, flate2's benchmark: compress, reset, 16384 bytes, against miniz_oxide: +1.2%
+- Apple M1, flate2's benchmark: compress, fresh, 65536 bytes, against miniz_oxide: +0.8%
+- Apple M1, flate2's benchmark: compress, reset, 65536 bytes, against miniz_oxide: +0.8%
+
+**Slower**
+
+- AMD Ryzen 9 9950X3D: Make .crate files, level 9, against sirocco: 1.05 / 0.95
+- AMD Ryzen 9 9950X3D: Make ZIP files, level 9, against sirocco: 0.95 / 1.00
+- AMD Ryzen 9 9950X3D: Decompress pieces of 256 bytes, against sirocco: 0.75 / 0.78
+- AMD Ryzen 9 9950X3D: Decompress pieces of 256 bytes, against libdeflate (C): 0.74 / 0.79
+- AMD Ryzen 9 9950X3D: Decompress pieces of 1024 bytes, against sirocco: 0.88 / 0.88
+- AMD Ryzen 9 9950X3D: Decompress pieces of 1024 bytes, against libdeflate (C): 0.89 / 0.89
+- AMD Ryzen 9 9950X3D: Decompress pieces of 4096 bytes, against sirocco: 0.94 / 0.94
+- AMD Ryzen 9 9950X3D: Decompress pieces of 4096 bytes, against libdeflate (C): 0.97 / 0.97
+- AMD Ryzen 9 9950X3D: Compress Silesia, level 1, against fdeflate: 0.41 / 0.42
+- AMD Ryzen 9 9950X3D: Compress pieces of 1024 bytes, level 6, against sirocco: 0.91 / 0.90
+- AMD Ryzen 9 9950X3D: Compress pieces of 1024 bytes, level 6, against libdeflate (C): 0.96 / 0.95
+- AMD Ryzen 9 9950X3D, flate2's benchmark: decompress, fresh, 64 bytes, against sirocco: 0.62
+- AMD Ryzen 9 9950X3D, flate2's benchmark: decompress, reset, 64 bytes, against sirocco: 0.88
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, reset, 256 bytes, against sirocco: 0.90
+- AMD Ryzen 9 9950X3D, flate2's benchmark: decompress, fresh, 256 bytes, against sirocco: 0.79
+- AMD Ryzen 9 9950X3D, flate2's benchmark: decompress, reset, 256 bytes, against sirocco: 0.90
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, fresh, 1024 bytes, against sirocco: 0.91
+- AMD Ryzen 9 9950X3D, flate2's benchmark: compress, reset, 1024 bytes, against sirocco: 0.77
+- AMD Ryzen 9 9950X3D, flate2's benchmark: decompress, fresh, 1024 bytes, against sirocco: 0.88
+- AMD Ryzen 9 9950X3D, flate2's benchmark: decompress, reset, 1024 bytes, against sirocco: 0.95
+- AMD Ryzen 9 9950X3D, flate2's benchmark: decompress, fresh, 4096 bytes, against sirocco: 0.95
+- AMD Ryzen 9 9950X3D, flate2's benchmark: decompress, reset, 4096 bytes, against sirocco: 0.99
+- Apple M1: Make .crate files, level 9, against sirocco: 0.94 / 0.87
+- Apple M1: Make ZIP files, level 9, against sirocco: 0.88 / 0.90
+- Apple M1: Decompress pieces of 256 bytes, against sirocco: 0.79 / 0.81
+- Apple M1: Decompress pieces of 256 bytes, against libdeflate (C): 0.73 / 0.75
+- Apple M1: Decompress pieces of 1024 bytes, against sirocco: 0.93 / 0.92
+- Apple M1: Decompress pieces of 1024 bytes, against libdeflate (C): 0.86 / 0.86
+- Apple M1: Decompress pieces of 4096 bytes, against sirocco: 0.96 / 0.96
+- Apple M1: Decompress pieces of 4096 bytes, against libdeflate (C): 0.94 / 0.95
+- Apple M1: Compress Silesia, level 1, against fdeflate: 0.40 / 0.41
+- Apple M1: Compress pieces of 1024 bytes, level 6, against sirocco: 0.86 / 0.85
+- Apple M1: Compress pieces of 4096 bytes, level 6, against zlib-rs: 0.92 / 0.77
+- Apple M1: Compress pieces of 4096 bytes, level 6, against sirocco: 0.59 / 0.49
+- Apple M1: Compress pieces of 4096 bytes, level 6, against zlib-ng (C): 0.85 / 0.72
+- Apple M1: Compress pieces of 4096 bytes, level 6, against libdeflate (C): 0.66 / 0.54
+- Apple M1, flate2's benchmark: decompress, fresh, 64 bytes, against zlib-rs: 0.82
+- Apple M1, flate2's benchmark: decompress, fresh, 64 bytes, against sirocco: 0.53
+- Apple M1, flate2's benchmark: decompress, reset, 64 bytes, against sirocco: 0.91
+- Apple M1, flate2's benchmark: compress, reset, 256 bytes, against sirocco: 0.82
+- Apple M1, flate2's benchmark: decompress, fresh, 256 bytes, against sirocco: 0.73
+- Apple M1, flate2's benchmark: decompress, reset, 256 bytes, against sirocco: 0.94
+- Apple M1, flate2's benchmark: compress, fresh, 1024 bytes, against sirocco: 0.89
+- Apple M1, flate2's benchmark: compress, reset, 1024 bytes, against sirocco: 0.71
+- Apple M1, flate2's benchmark: decompress, fresh, 1024 bytes, against sirocco: 0.88
+- Apple M1, flate2's benchmark: decompress, fresh, 4096 bytes, against sirocco: 0.96
+
+## Safety
+
+| Engine | `unsafe` blocks | `unsafe` functions |
+|---|---|---|
+| miniz_oxide | 0, forbidden | 0 |
+| blood-deflate | 0, forbidden | 0 |
+| sirocco | 1, only with `std` | 0 |
+| zlib-rs | 390 | 116 |
+
+miniz_oxide and blood-deflate both take the zlib checksum from simd-adler32, which has 8 `unsafe` blocks and 28 `unsafe` functions.
+
+blood-deflate builds with Rust 1.67, the same minimum as flate2.
+
+### Fuzzing
+
+`decode` compares results with C zlib, for whole inputs and for inputs in pieces. Its starting inputs include 130 streams from real files. `stream` compresses in random steps and decompresses again. `bytes` and `shapes` compress arbitrary and structured data, and both libdeflate and miniz_oxide must unpack the result. A failure is a crash, a hang, running out of memory or a wrong result.
+
+| Target | Hours | Inputs | Failures |
+|---|---|---|---|
+| decode | 3.0 | 8,255,760 | 0 |
+| stream | 3.0 | 895,654 | 0 |
+| bytes | 3.0 | 6,004,056 | 0 |
+| shapes | 3.0 | 691,260 | 0 |
