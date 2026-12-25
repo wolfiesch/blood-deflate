@@ -10,12 +10,14 @@ pub(crate) const WINDOW: usize = 1 << 15;
 pub(crate) const SLACK: usize = 40;
 pub(crate) const LONGEST: usize = 258;
 
-/// Output one step of the main loop may touch. Two steps of `whole` need the
-/// most: each moves on by up to a byte's worth, and the last copies 32 bytes.
-/// Three literals, the longest match and what its last chunk writes too far
-/// fit as well.
+/// Output one step of `codes` may touch: three literals, the longest match and
+/// what its last chunk writes too far.
+pub(crate) const REACH: usize = 3 + LONGEST + SLACK;
+
+/// The same for `whole`, where two steps need the most: each moves on by up to
+/// a byte's worth, and the last copies 32 bytes.
 pub(crate) const ROOM: usize = 2 * 255 + 32;
-const _: () = assert!(ROOM >= 3 + LONGEST + SLACK);
+const _: () = assert!(ROOM >= REACH);
 
 /// Output buffers this large are written directly, after their first window.
 pub(crate) const DIRECT: usize = 1 << 16;
