@@ -23,7 +23,7 @@ const fn entry(base: u32, extra: u32) -> u32 {
     base << 16 | extra
 }
 
-const LITERALS: [u32; 288] = {
+pub(crate) const LITERALS: [u32; 288] = {
     let base = [
         3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
         131, 163, 195, 227,
@@ -45,7 +45,7 @@ const LITERALS: [u32; 288] = {
     all
 };
 
-const DISTANCES: [u32; 32] = {
+pub(crate) const DISTANCES: [u32; 32] = {
     let mut all = [SPECIAL; 32];
     let mut base = 1;
     let mut i = 0;
@@ -277,14 +277,6 @@ impl Tables {
         distances[2 * window.ilog2() as usize..].fill(SPECIAL);
         self.dist
             .build(dist, &distances, &mut self.sorted, true, true)
-    }
-
-    /// The fixed codes for a window smaller than `FIXED` allows.
-    pub(crate) fn fixed(&mut self, window: usize) -> Result<(), Error> {
-        let mut lit = [8; 288];
-        lit[144..256].fill(9);
-        lit[256..280].fill(7);
-        self.codes(&lit, &[5; 32], window)
     }
 }
 

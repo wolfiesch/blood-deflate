@@ -7,11 +7,13 @@
 
 mod history;
 mod huffman;
+mod whole;
 
 use alloc::boxed::Box;
 use core::fmt;
 use history::{copy_exactly, copy_roomy, History, Run, DIRECT, LONGEST, ROOM, SLACK, WINDOW};
 use huffman::{Bits, Tables, CL_ORDER, END, FIXED, LITERAL, SPECIAL};
+use whole::Steps;
 
 /// A stream error. Reset the decoder before starting another stream.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -79,7 +81,13 @@ enum Stop {
 // Blood's read_dynamic_lengths, split at every field that may need input.
 struct Dynamic {
     tables: Box<Tables>,
-    lengths: [u8; 286 + 30],
+    steps: Box<Steps>,
+    /// Whether `steps` still have to be built from `lengths`.
+    separate: bool,
+    /// Input seen in this block, and in the last one of this stream.
+    seen: usize,
+    before: usize,
+    lengths: [u8; 288 + 32],
     lit_count: usize,
     total: usize,
     index: usize,
@@ -120,12 +128,25 @@ impl Dynamic {
         Ok(())
     }
 
+    /// The fixed codes for a window smaller than `FIXED` allows.
+    fn fixed(&mut self, window: usize) -> Result<State, Error> {
+        self.lengths[..144].fill(8);
+        self.lengths[144..256].fill(9);
+        self.lengths[256..280].fill(7);
+        self.lengths[280..288].fill(8);
+        self.lengths[288..].fill(5);
+        (self.lit_count, self.total) = (288, 320);
+        self.finish(window)
+    }
+
     fn finish(&mut self, window: usize) -> Result<State, Error> {
         if self.lengths[256] == 0 {
             return Err(Error::Malformed);
         }
         let (lit, dist) = self.lengths[..self.total].split_at(self.lit_count);
         self.tables.codes(lit, dist, window)?;
+        self.separate = true;
+        self.before = core::mem::take(&mut self.seen);
         Ok(State::Codes)
     }
 }
@@ -180,7 +201,11 @@ impl Inflater {
                 adler: simd_adler32::Adler32::new(),
                 dynamic: Box::new(Dynamic {
                     tables: Tables::new(),
-                    lengths: [0; 316],
+                    steps: Box::new(Steps::EMPTY),
+                    separate: false,
+                    seen: 0,
+                    before: 0,
+                    lengths: [0; 320],
                     lit_count: 0,
                     total: 0,
                     index: 0,
@@ -210,6 +235,7 @@ impl Inflater {
         decoder.zlib = zlib;
         decoder.window = WINDOW;
         decoder.adler.reset();
+        (decoder.dynamic.seen, decoder.dynamic.before) = (0, 0);
         self.history.clear();
         self.pending = 0;
         self.total_in = 0;
@@ -412,7 +438,7 @@ impl Decoder {
                         }
                         1 => {
                             if self.window < WINDOW {
-                                self.dynamic.tables.fixed(self.window)?;
+                                self.dynamic.fixed(self.window)?;
                                 self.fixed = false;
                             }
                             State::Codes
@@ -482,9 +508,22 @@ impl Decoder {
                 }
                 State::Codes => {
                     let much = input.len() >= MUCH;
-                    if much && !self.fixed {
-                        self.dynamic.tables.widen();
+                    let mut whole = false;
+                    if !self.fixed {
+                        let d = &mut *self.dynamic;
+                        // Input may come in small pieces. Then go by what this
+                        // block had so far, or by the last, as most are alike.
+                        whole = !d.separate || (d.seen + input.len()).max(d.before) >= PLENTY;
+                        if much || whole {
+                            d.tables.widen();
+                        }
+                        if whole && d.separate {
+                            let (lit, dist) = d.lengths[..d.total].split_at(d.lit_count);
+                            d.steps.build(lit, dist, self.window);
+                            d.separate = false;
+                        }
                     }
+                    let available = input.len();
                     let tables = if self.fixed {
                         &FIXED
                     } else {
@@ -499,13 +538,24 @@ impl Decoder {
                         limit: out.limit,
                         next: Ok(State::Codes),
                     };
-                    if much {
+                    if whole {
+                        if span.at < whole::BEFORE {
+                            span.limit = span.limit.min(whole::BEFORE);
+                            codes::<false>(&mut span, tables);
+                            span.limit = out.limit;
+                        }
+                        if matches!(span.next, Ok(State::Codes)) {
+                            whole::codes(&mut span, tables, &self.dynamic.steps);
+                        }
+                    }
+                    if much && matches!(span.next, Ok(State::Codes)) {
                         codes::<false>(&mut span, tables);
                     }
                     if matches!(span.next, Ok(State::Codes)) {
                         codes::<true>(&mut span, tables);
                     }
                     (self.bits, *input, out.at) = (span.bits, span.input, span.at);
+                    self.dynamic.seen += available - input.len();
                     let mut next = span.next?;
                     // Near the end of a buffer, go on symbol by symbol. For a
                     // short stream that is much of it.
@@ -620,6 +670,9 @@ struct Span<'i, 'o> {
 
 /// Input that makes up for the time to widen the tables.
 const MUCH: usize = 1 << 10;
+
+/// Input that makes up for the time to combine them.
+const PLENTY: usize = 1 << 13;
 
 /// Decode symbols while both buffers have slack. Leave `next` at `Codes`, with
 /// that symbol unread, near the end of either; the caller goes field by field.
