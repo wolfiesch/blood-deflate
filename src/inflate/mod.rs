@@ -85,7 +85,8 @@ struct Dynamic {
     steps: Option<Box<Steps>>,
     /// Whether `steps` still have to be built from `tables`.
     separate: bool,
-    /// Input seen in this block, and in the last one of this stream.
+    /// Input seen since these tables were read, and between the last ones and
+    /// these. Fixed blocks count toward the dynamic block before them.
     seen: usize,
     before: usize,
     lengths: [u8; 288 + 32],
@@ -525,8 +526,8 @@ impl Decoder {
                 State::Codes => {
                     let much = input.len() >= MUCH;
                     let mut whole = false;
-                    let mut dynamic = self.dynamic.as_deref_mut().filter(|_| !self.fixed);
-                    if let Some(d) = &mut dynamic {
+                    let mut dynamic = self.dynamic.as_deref_mut();
+                    if let Some(d) = dynamic.as_mut().filter(|_| !self.fixed) {
                         // Input may come in small pieces. Then go by what this
                         // block had so far, or by the last, as most are alike.
                         whole = !d.separate || (d.seen + input.len()).max(d.before) >= PLENTY;
@@ -544,8 +545,10 @@ impl Decoder {
                     }
                     let available = input.len();
                     let (tables, steps, seen) = match dynamic {
-                        Some(d) => (&*d.tables, d.steps.as_deref(), Some(&mut d.seen)),
-                        None => (&FIXED, None, None),
+                        Some(d) if !self.fixed => {
+                            (&*d.tables, d.steps.as_deref(), Some(&mut d.seen))
+                        }
+                        fixed => (&FIXED, None, fixed.map(|d| &mut d.seen)),
                     };
                     // Most of the buffer first, then up to its last few bytes.
                     let mut span = Span {
