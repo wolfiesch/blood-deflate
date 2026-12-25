@@ -267,13 +267,10 @@ fn load_u32(data: &[u8], at: usize) -> u32 {
 }
 
 #[inline(always)]
-fn previous_back(pos: usize, prev: u16) -> usize {
-    let back = (pos as u16).wrapping_sub(1).wrapping_sub(prev);
-    if back < WINDOW as u16 {
-        usize::from(back)
-    } else {
-        0
-    }
+fn previous_back(pos: u16, prev: u16) -> usize {
+    // Distances beyond the 32 KiB window have the sign bit set.
+    let back = pos.wrapping_sub(1).wrapping_sub(prev) as i16;
+    back.max(0) as usize
 }
 
 /// Skip layout and planning unless at least four sampled links match three bytes.
@@ -281,7 +278,7 @@ fn has_matches(win: &Window, from: usize, row: &[u16; LINK_PART]) -> bool {
     let mut count = 0;
     for i in (0..LINK_PART).step_by(15) {
         let at = PLAN_HERE + i;
-        let prev = at - 1 - previous_back(from + i, row[i]);
+        let prev = at - 1 - previous_back((from + i) as u16, row[i]);
         if (load_u32(win, at) ^ load_u32(win, prev)) & 0xff_ffff == 0 {
             count += 1;
             if count > 3 {
@@ -294,16 +291,21 @@ fn has_matches(win: &Window, from: usize, row: &[u16; LINK_PART]) -> bool {
 
 /// Keep the two addresses needed for backward and forward comparison eight bytes apart.
 /// The exponent and top mantissa bit give the distance symbol without a table gather.
-fn lay_out(from: usize, span: Range<usize>, row: &[u16; LINK_PART], leads: &mut Leads) {
+fn lay_out(from: usize, first: usize, row: &[u16; LINK_PART], leads: &mut Leads) {
+    // All three rows span the whole part. Lay out a full group even at a partial
+    // boundary so the loop vectorizes without a scalar tail.
     let (places, tags) = leads.split_at_mut(LINK_PART);
-    let first = span.start;
-    let leads = places[span.clone()].iter_mut().zip(&mut tags[span.clone()]);
-    for (i, ((place, tag), &prev)) in leads.zip(&row[span]).enumerate() {
-        let back = previous_back(from + first + i, prev) as u32;
+    let places = &mut places[first..first + LAY_OUT];
+    let tags = &mut tags[first..first + LAY_OUT];
+    let row = &row[first..first + LAY_OUT];
+    let here = (from + first) as u16;
+    let start = (PLAN_HERE - 9 + first) as u32;
+    for i in 0..LAY_OUT {
+        let back = previous_back(here.wrapping_add(i as u16), row[i]) as u32;
         let bits = ((back * 2 + 1) as f32).to_bits();
         let class = (bits >> 22).max(256) - 255;
-        *place = (PLAN_HERE - 9 + first + i) as u32 - back;
-        *tag = (back << 9) | (class << 24);
+        places[i] = start + i as u32 - back;
+        tags[i] = (back << 9) | (class << 24);
     }
 }
 
@@ -338,7 +340,7 @@ impl Search<'_> {
             if cursor <= laid {
                 laid = (cursor - 1) & !(LAY_OUT - 1);
                 for (row, lead) in rows.iter().zip(&mut leads) {
-                    lay_out(self.from, laid..cursor, row, lead);
+                    lay_out(self.from, laid, row, lead);
                 }
             }
             while cursor > laid {
@@ -630,11 +632,10 @@ impl Output<'_> {
                 }
             }
             tokens[count & (ENC_STRETCH - 1)] = step;
-            let sym = if is_match {
-                257 + (usize::from(LEN_SYM[len]) & 31)
-            } else {
-                byte
-            };
+            // The low byte always gives an in-range length, even for a literal.
+            // Load unconditionally so both the symbol and advance can use selects.
+            let length_sym = 257 + (usize::from(LEN_SYM[len]) & 31);
+            let sym = if is_match { length_sym } else { byte };
             let dsym = SYM_DIST + ((step >> 24).wrapping_sub(1) as usize & 31);
             seen[sym] = seen[sym].wrapping_add(1);
             seen[dsym] = seen[dsym].wrapping_add(1);

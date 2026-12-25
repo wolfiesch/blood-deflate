@@ -209,16 +209,38 @@ pub(crate) fn match8(data: &[u8], a: usize, b: usize) -> usize {
 #[inline(always)]
 pub(crate) fn match_len_fast(data: &[u8], at: usize, dist: usize) -> usize {
     let from = at - dist;
-    let len = match8(data, at, from);
-    if len < 8 {
-        return len;
-    }
-    let len = 8 + match8(data, at + 8, from + 8);
-    if len < 16 {
-        len
+    if cfg!(target_arch = "x86_64") {
+        // LLVM can lower this to byte compares and a movemask (one vector with
+        // AVX2, two with SSE2). There is no branch at intermediate word boundaries.
+        let Some(left) = data[at..].leading::<32>() else {
+            return long_match(data, at, from, 0);
+        };
+        let right = data[from..].leading::<32>().unwrap();
+        let mut mask = 0u32;
+        for i in 0..32 {
+            mask |= u32::from(left[i] != right[i]) << i;
+        }
+        if mask == 0 {
+            long_match(data, at, from, 32)
+        } else {
+            mask.trailing_zeros() as usize
+        }
     } else {
-        extend_to_limit(data, at, from, 16)
+        // NEON has no direct equivalent of movemask. Compare two words together.
+        let left = u128::from_le_bytes(data[at..at + 16].try_into().unwrap());
+        let right = u128::from_le_bytes(data[from..from + 16].try_into().unwrap());
+        let diff = left ^ right;
+        if diff == 0 {
+            long_match(data, at, from, 16)
+        } else {
+            (diff.trailing_zeros() >> 3) as usize
+        }
     }
+}
+
+#[cold]
+fn long_match(data: &[u8], at: usize, from: usize, start: usize) -> usize {
+    extend_to_limit(data, at, from, start).min(MAX_MATCH)
 }
 
 #[cold]
