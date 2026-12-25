@@ -2,7 +2,7 @@
 // loop follow libdeflate's decompress_template.h, Copyright 2016 Eric Biggers,
 // MIT, see THIRD-PARTY-NOTICES.md.
 use super::history::{copy_roomy, Run, LONGEST, ROOM, SLACK, WINDOW};
-use super::huffman::{following, Bits, Order, Tables};
+use super::huffman::{Bits, Order, Tables};
 use super::huffman::{DISTANCES, END, LITERAL, LITERALS, SPECIAL};
 use super::{rarely, Error, Span, State};
 
@@ -72,13 +72,11 @@ impl Step {
         (AWAY - count) << 16 | 63 << 32 | count << 40 | count << 48
     }
 
-    /// The number that `entry`, looked up `skipped` bits into the input, codes.
-    fn number(entry: u32, skipped: u32, made: usize) -> Self {
+    /// The number that `entry` codes, without any output yet.
+    fn number(entry: u32) -> u64 {
         let width = entry >> 8 & 15;
         let mask = (1u64 << ((entry & 0xff) - width)) - 1;
-        let base = u64::from(entry >> 16);
-        let shift = u64::from(skipped + width);
-        Self::new(mask | base << 16 | shift << 32 | (made as u64) << 48)
+        mask | u64::from(entry >> 16) << 16 | u64::from(width) << 32
     }
 
     #[inline(always)]
@@ -128,19 +126,20 @@ impl Steps {
         self.long = often >= 1 << (15 - 5);
         let longest = if self.long { LONG } else { SHORT };
         let root = root(longest);
-        let mut distances = Group::<32>::EMPTY;
+        let mut distances = Group::<(u16, u8, u64), 32>::new((0, 0, 0));
         let near = ..2 * window.ilog2() as usize;
         let mut codes = Codes::new(&tables.dist_order);
         for width in 1..=root {
             for (code, symbol) in codes.next(width) {
                 if near.contains(&symbol) {
-                    distances.add(code, symbol);
+                    let entry = DISTANCES[symbol] + width as u32 * 0x101;
+                    distances.add((code as u16, entry as u8, Step::number(entry)));
                 }
             }
             distances.ends[width] = distances.used;
         }
 
-        let mut literals = Group::<256>::EMPTY;
+        let mut literals = Group::<(u16, u8), 256>::new((0, 0));
         let mut codes = Codes::new(&tables.lit_order);
         // Lengths of up to `longest`, with their extra bits as part of the code.
         let mut shorts = [(0, 0, 0); LONG - 2];
@@ -155,7 +154,7 @@ impl Steps {
             self.entries.copy_within(..half, half);
             for (code, symbol) in codes.next(width) {
                 if symbol < 256 {
-                    literals.add(code, symbol);
+                    literals.add((code as u16, symbol as u8));
                     let step = Step::literals(1) | symbol as u64;
                     self.set(code, width as u8, Step::new(step));
                     continue;
@@ -166,7 +165,7 @@ impl Steps {
                     continue;
                 }
                 let entry = LITERALS[symbol] + width as u32 * 0x101;
-                self.set(code, SPLIT + entry as u8, Step::number(entry, 0, 0));
+                self.set(code, SPLIT + entry as u8, Step::new(Step::number(entry)));
                 let base = (entry >> 16) as usize;
                 if base <= longest {
                     for extra in 0..1 << ((entry & 0xff) - width as u32) {
@@ -205,14 +204,14 @@ impl Steps {
                 let Some(rest @ 1..) = width.checked_sub(bits as usize) else {
                     continue;
                 };
-                for &(high, symbol) in distances.of(rest) {
-                    let entry = DISTANCES[usize::from(symbol)] + rest as u32 * 0x101;
-                    if ((entry >> 16) as usize) < length {
+                // The extra bits come later by `bits`.
+                let more = u64::from(bits) << 32 | (length as u64) << 48;
+                for &(high, total, number) in distances.of(rest) {
+                    if usize::from((number >> 16) as u16) < length {
                         continue;
                     }
                     let code = low | usize::from(high) << bits;
-                    let total = bits + (entry & 0xff);
-                    self.set(code, total as u8, Step::number(entry, bits, length));
+                    self.set(code, bits as u8 + total, Step::new(number + more));
                 }
             }
         }
@@ -229,8 +228,7 @@ impl Steps {
 struct Codes<'a> {
     counts: &'a [usize; 16],
     symbols: &'a [u16],
-    /// The next one, bit-reversed as it appears in the stream.
-    code: usize,
+    codes: &'a [u16],
 }
 
 impl<'a> Codes<'a> {
@@ -238,46 +236,46 @@ impl<'a> Codes<'a> {
         Self {
             counts: &order.counts,
             symbols: &order.symbols,
-            code: 0,
+            codes: &order.codes,
         }
     }
 
     /// The codes of the next width and their symbols.
     #[inline(always)]
-    fn next(&mut self, width: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
-        let (now, later) = self.symbols.split_at(self.counts[width]);
+    fn next(&mut self, width: usize) -> impl Iterator<Item = (usize, usize)> + 'a {
+        let (symbols, later) = self.symbols.split_at(self.counts[width]);
         self.symbols = later;
-        let next = &mut self.code;
-        now.iter().map(move |&symbol| {
-            let code = *next;
-            *next = following(code, 1 << width);
-            (code, symbol.into())
-        })
+        let (codes, later) = self.codes.split_at(symbols.len());
+        self.codes = later;
+        let both = codes.iter().zip(symbols);
+        both.map(|(&code, &symbol)| (code.into(), symbol.into()))
     }
 }
 
-/// Codes and their symbols, sorted by width.
-struct Group<const N: usize> {
-    codes: [(u16, u8); N],
+/// Codes and what they stand for, sorted by width.
+struct Group<T, const N: usize> {
+    codes: [T; N],
     used: usize,
     /// Where the codes of each width end.
     ends: [usize; ROOT + 1],
 }
 
-impl<const N: usize> Group<N> {
-    const EMPTY: Self = Self {
-        codes: [(0, 0); N],
-        used: 0,
-        ends: [0; ROOT + 1],
-    };
+impl<T: Copy, const N: usize> Group<T, N> {
+    fn new(empty: T) -> Self {
+        Self {
+            codes: [empty; N],
+            used: 0,
+            ends: [0; ROOT + 1],
+        }
+    }
 
     #[inline(always)]
-    fn add(&mut self, code: usize, symbol: usize) {
-        self.codes[self.used] = (code as u16, symbol as u8);
+    fn add(&mut self, code: T) {
+        self.codes[self.used] = code;
         self.used += 1;
     }
 
-    fn of(&self, width: usize) -> &[(u16, u8)] {
+    fn of(&self, width: usize) -> &[T] {
         &self.codes[self.ends[width - 1]..self.ends[width]]
     }
 }
