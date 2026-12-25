@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 
 use crate::common::{
-    hash_factor, load_u64, match_len_fast, BitWriter, Leading, ENC_STRETCH, ENC_TAIL, ENC_TAIL_32,
-    SYM_STRIDE, WINDOW,
+    back_dist_index, hash_factor, load_u64, match_len_fast, pack_match, BitWriter, Histogram,
+    Leading, ENC_STRETCH, ENC_TAIL, ENC_TAIL_32, LEN_SYM, SYM_DIST, SYM_STRIDE, WINDOW,
 };
 use crate::tokens::TokStream;
 use crate::{sized, Scratch};
@@ -128,6 +128,11 @@ fn encode<const N: usize>(
     scratch.learned = Some(class as u8);
 }
 
+#[inline(always)]
+fn bump(seen: &mut Histogram, symbol: usize) {
+    seen[symbol] = seen[symbol].wrapping_add(1);
+}
+
 fn stretch<const N: usize>(
     data: &[u8],
     mut at: usize,
@@ -137,10 +142,17 @@ fn stretch<const N: usize>(
     slab: &mut [u32],
     ts: &mut TokStream,
 ) -> usize {
-    // Keep the hash loads on a separate cursor from the 32-byte comparisons.
-    // Otherwise LLVM can rebuild a vector a byte at a time from the hash word.
-    let mut remaining = &data[at..stop + ENC_TAIL];
-    while let Some(bytes) = remaining.leading::<18>() {
+    // The caller reserved room for a token per byte, and the histogram rows behind the tokens
+    // make the view long enough to index with a mask.
+    const VIEW: usize = 2 * ENC_STRETCH;
+    let tokens = slab[ts.tok_off + ts.count..].leading_mut::<VIEW>().unwrap();
+    let seen = &mut ts.seen;
+    let mut count = 0;
+    // Hash words come from their own slice, apart from the 32-byte comparisons. Otherwise LLVM
+    // can rebuild a vector a byte at a time from the hash word.
+    let words = &data[..stop + ENC_TAIL];
+    while at < stop {
+        let bytes: &[u8; 9] = words[at..at + 9].try_into().unwrap();
         let word = load_u64(bytes, 0);
         let near = short.note(word, at);
         let far = long.note(word, at);
@@ -152,45 +164,49 @@ fn stretch<const N: usize>(
             if other < WINDOW && other != back && len < 32 && other <= at {
                 let more = match_len_fast(data, at + 1, other + 1);
                 if more > len {
-                    ts.literal(slab, bytes[0]);
+                    tokens[count & (VIEW - 1)] = u32::from(bytes[0]);
+                    count += 1;
+                    bump(seen, usize::from(bytes[0]));
                     at += 1;
-                    remaining = &remaining[1..];
                     back = other;
                     len = more;
                     short.note(next, at);
                 }
             }
             if len >= 3 {
-                ts.push_match(slab, back + 1, len);
+                let symbol = back_dist_index(back) & 31;
+                tokens[count & (VIEW - 1)] = pack_match(len, symbol, back + 1);
+                count += 1;
+                bump(seen, 257 + usize::from(LEN_SYM[len] & 31));
+                bump(seen, SYM_DIST + symbol);
                 let end = at + len;
-                if end <= data.len() - 8 {
-                    short.note(load_u64(data, at + 1), at + 1);
-                    let second = load_u64(data, at + 2);
+                // One bounds check covers every hash word in and just after the match.
+                if let Some(run) = data.get(at..end + 8) {
+                    short.note(load_u64(run, 1), at + 1);
+                    let second = load_u64(run, 2);
                     short.note(second, at + 2);
                     long.note(second, at + 2);
                     // A three-byte match must leave the next probe's slot untouched.
                     if len >= 4 {
-                        let penultimate = load_u64(data, end - 2);
-                        let last = load_u64(data, end - 1);
+                        let penultimate = load_u64(run, len - 2);
+                        let last = load_u64(run, len - 1);
                         short.note(penultimate, end - 2);
                         short.note(last, end - 1);
-                        long.note(load_u64(data, at + 3), at + 3);
-                        long.note(load_u64(data, end - 3), end - 3);
+                        long.note(load_u64(run, 3), at + 3);
+                        long.note(load_u64(run, len - 3), end - 3);
                         long.note(penultimate, end - 2);
                         long.note(last, end - 1);
                     }
                 }
                 at = end;
-                if at >= stop {
-                    break;
-                }
-                remaining = &remaining[len..];
                 continue;
             }
         }
-        ts.literal(slab, remaining[0]);
+        tokens[count & (VIEW - 1)] = u32::from(bytes[0]);
+        count += 1;
+        bump(seen, usize::from(bytes[0]));
         at += 1;
-        remaining = &remaining[1..];
     }
+    ts.count += count;
     at
 }
