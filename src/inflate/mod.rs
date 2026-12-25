@@ -81,7 +81,8 @@ enum Stop {
 // Blood's read_dynamic_lengths, split at every field that may need input.
 struct Dynamic {
     tables: Box<Tables>,
-    steps: Box<Steps>,
+    /// Allocated when first built, as short streams never need them.
+    steps: Option<Box<Steps>>,
     /// Whether `steps` still have to be built from `tables`.
     separate: bool,
     /// Input seen in this block, and in the last one of this stream.
@@ -201,7 +202,7 @@ impl Inflater {
                 adler: simd_adler32::Adler32::new(),
                 dynamic: Box::new(Dynamic {
                     tables: Tables::new(),
-                    steps: Box::new(Steps::EMPTY),
+                    steps: None,
                     separate: false,
                     seen: 0,
                     before: 0,
@@ -518,8 +519,11 @@ impl Decoder {
                             d.tables.widen();
                         }
                         if whole && d.separate {
-                            d.steps
-                                .build(&d.tables, &d.lengths[..d.lit_count], self.window);
+                            d.steps.get_or_insert_with(|| Box::new(Steps::EMPTY)).build(
+                                &d.tables,
+                                &d.lengths[..d.lit_count],
+                                self.window,
+                            );
                             d.separate = false;
                         }
                     }
@@ -538,14 +542,14 @@ impl Decoder {
                         limit: out.limit,
                         next: Ok(State::Codes),
                     };
-                    if whole {
+                    if let (true, Some(steps)) = (whole, &self.dynamic.steps) {
                         if span.at < whole::BEFORE {
                             span.limit = span.limit.min(whole::BEFORE);
                             codes::<false>(&mut span, tables);
                             span.limit = out.limit;
                         }
                         if matches!(span.next, Ok(State::Codes)) {
-                            whole::codes(&mut span, tables, &self.dynamic.steps);
+                            whole::codes(&mut span, tables, steps);
                         }
                     }
                     if much && matches!(span.next, Ok(State::Codes)) {
