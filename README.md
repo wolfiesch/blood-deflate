@@ -96,7 +96,7 @@ To compress many separate inputs, reuse a `Deflater` and an output `Vec<u8>`. Ea
 
 [EVIDENCE.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE.md#fuzzing) lists the fuzzing done for each version.
 
-To fuzz it yourself, install `cargo-fuzz` and run `cargo +nightly fuzz run decode`, `stream`, `bytes` or `shapes`.
+To fuzz it yourself, install `cargo-fuzz` and run `cargo +nightly fuzz run decode`, `reuse`, `stream`, `bytes` or `shapes`.
 
 ## Where it comes from
 

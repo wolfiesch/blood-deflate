@@ -334,7 +334,7 @@ blood-deflate builds with Rust 1.67, the same minimum as flate2.
 
 ### Fuzzing
 
-`decode` compares results with C zlib, for whole inputs and for inputs in pieces. Its starting inputs include 130 streams from real files. `stream` compresses in random steps and decompresses again. `bytes` and `shapes` compress arbitrary and structured data, and both libdeflate and miniz_oxide must unpack the result. A failure is a crash, a hang, running out of memory or a wrong result.
+`decode` compares results with C zlib, for whole inputs and for inputs in pieces. Its starting inputs include 130 streams from real files. `stream` compresses in random steps and decompresses again. `bytes` and `shapes` compress arbitrary and structured data, and both libdeflate and miniz_oxide must unpack the result. `reuse`, new in 0.1.1, decodes three streams through one decoder, some with a small zlib window, and each must decode as it would in a new decoder. A failure is a crash, a hang, running out of memory or a wrong result.
 
 Version 0.1.0:
 
@@ -344,3 +344,15 @@ Version 0.1.0:
 | stream | 3.0 | 895,654 | 0 |
 | bytes | 3.0 | 6,004,056 | 0 |
 | shapes | 3.0 | 691,260 | 0 |
+
+Version 0.1.1, on x86-64. Hours are added up over parallel fuzzing processes:
+
+| Target | Hours | Inputs | Failures |
+|---|---|---|---|
+| decode | 7.0 | 15,064,752 | 0 |
+| reuse | 7.0 | 2,393,569 | 0 |
+| stream | 4.0 | 1,525,042 | 0 |
+| bytes | 4.0 | 11,857,114 | 0 |
+| shapes | 4.0 | 815,636 | 0 |
+
+Each target also ran for 35 minutes on an Apple M5, with no failures.
