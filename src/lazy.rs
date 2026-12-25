@@ -8,7 +8,7 @@ use crate::common::{
 };
 use crate::links::{links_depth, Links};
 use crate::tokens::{Counts, TokStream};
-use crate::{sized, Scratch};
+use crate::{sized, zeroed, Scratch};
 
 /// Literals are cheap in ASCII text, so three-byte matches rarely pay there.
 fn is_binary(data: &[u8]) -> bool {
@@ -30,16 +30,16 @@ pub(crate) fn deflate(
         _ => (3, 1_024, 68),
     };
     let n = data.len();
+    let marks = (n / apart + 4).min(marks);
     let size = n.min(2 * WINDOW);
-    let (mut long, long_len) = Links::new(size, 0, scratch.blood);
-    let (mut short, short_len) = Links::new(size, long_len, scratch.blood);
-    let need = long_len + short_len;
-    let reused = scratch.links.len() >= need;
-    let links = sized(&mut scratch.links, need);
-    if reused {
-        links.fill(0);
-    }
-    let cap = n.min(61 * ENC_STRETCH) + 2 * ENC_STRETCH;
+    // Separate buffers, and no spare tokens, keep each one within 32 KiB for inputs up to 4 KiB.
+    // macOS can take far longer to allocate anything larger.
+    let (mut long, len) = Links::new(size, 0, scratch.blood);
+    let (mut short, _) = Links::new(size, 0, scratch.blood);
+    let long_links = zeroed(&mut scratch.links, len);
+    let short_links = zeroed(&mut scratch.short_links, len);
+    // Each token covers at least one byte.
+    let cap = n.min(63 * ENC_STRETCH);
     let slab = sized(&mut scratch.slab, cap + marks * SYM_STRIDE);
     slab[cap..cap + SYM_STRIDE].fill(0);
     let mut at = scratch.prefix;
@@ -67,16 +67,16 @@ pub(crate) fn deflate(
         }
         let (least, key) = if dear { (3, 5) } else { (4, 7) };
         let ahead = (stop + MAX_MATCH).min(n - 8);
-        long.add(links, data, linked, ahead, key);
-        short.add(links, data, linked, ahead, least);
+        long.add(long_links, data, linked, ahead, key);
+        short.add(short_links, data, linked, ahead, least);
         linked = ahead;
-        let earlier = long.earlier(links);
+        let earlier = long.earlier(long_links);
         let search = Search {
             least: least as usize,
             overlap: (key - 2) as usize,
             depth: links_depth(earlier, long.mask, at, stop, base_depth),
         };
-        let chains = [earlier, short.earlier(links)];
+        let chains = [earlier, short.earlier(short_links)];
         at = match long.mask + 1 {
             4_096 => search.stretch::<4_096>(chains, data, at, stop, slab, &mut ts),
             16_384 => search.stretch::<16_384>(chains, data, at, stop, slab, &mut ts),
