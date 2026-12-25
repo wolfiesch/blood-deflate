@@ -1,11 +1,12 @@
 // One lookup for up to two literals or a whole short match. The entries and the
 // loop follow libdeflate's decompress_template.h, Copyright 2016 Eric Biggers,
 // MIT, see THIRD-PARTY-NOTICES.md.
-use super::history::{copy_roomy, Run, ROOM, SLACK};
-use super::huffman::{Bits, Tables, DISTANCES, END, LITERAL, LITERALS, SPECIAL};
+use super::history::{copy_roomy, Run, LONGEST, ROOM, SLACK};
+use super::huffman::{reversed, Bits, Order, Tables};
+use super::huffman::{DISTANCES, END, LITERAL, LITERALS, SPECIAL};
 use super::{rarely, Error, Span, State};
 
-const ROOT: u32 = 12;
+const ROOT: u32 = 11;
 const SIZE: usize = 1 << ROOT;
 
 /// Totals from here on are not whole steps. It is a multiple of 64, so shifts
@@ -13,8 +14,12 @@ const SIZE: usize = 1 << ROOT;
 const SPLIT: u8 = 128;
 const SPLIT_TOTAL: u32 = SPLIT as u32;
 
-/// Matches up to this long are copied at once, from at least as far back.
+/// Matches up to this long are copied at once, if they do not overlap. What is
+/// copied after a shorter one is overwritten later.
 const SHORT: usize = 16;
+/// The same, for blocks with many matches that are a little longer. The larger
+/// copies slow every step down.
+const LONG: usize = 32;
 
 /// Literals also copy, from this far back or one more. The result is ignored.
 const AWAY: u64 = 128;
@@ -28,6 +33,8 @@ pub(crate) struct Steps {
     /// `Tables` has to look up. Above it, a match length with this many bits.
     totals: [u8; SIZE],
     entries: [Step; SIZE],
+    /// Whether matches of up to `LONG` bytes are whole steps, not just `SHORT`.
+    long: bool,
 }
 
 /// Written as one little-endian word, but read field by field, which takes
@@ -67,15 +74,14 @@ impl Step {
         usize::from(u16::from_le_bytes([self.0[2], self.0[3]])) + usize::from(extra)
     }
 
-    // The masks change nothing. They show the compiler small bounds.
     #[inline(always)]
     fn count(&self) -> usize {
-        usize::from(self.0[5] & 3)
+        self.0[5].into()
     }
 
     #[inline(always)]
     fn made(&self) -> usize {
-        usize::from(self.0[6] & 31)
+        self.0[6].into()
     }
 }
 
@@ -83,6 +89,7 @@ impl Steps {
     pub(crate) const EMPTY: Self = Self {
         totals: [SPLIT; SIZE],
         entries: [Step([0; 8]); SIZE],
+        long: false,
     };
 
     #[inline(always)]
@@ -95,39 +102,33 @@ impl Steps {
         &self.entries[word as usize & (SIZE - 1)]
     }
 
-    /// Combine the codes with these widths, which must be valid. Distances
-    /// beyond `window` stay with `Tables`, which rejects them.
-    pub(crate) fn build(&mut self, lit: &[u8], dist: &[u8], window: usize) {
-        let (literals, others) = lit.split_at(256);
-        let mut codes = Codes::new(lit);
-        let literals = Group::<256>::new(literals, 0, &mut codes);
-        // The end of the block stays with `Tables`.
-        codes.next(others[0]);
-        let mut lengths = [(0, Step([0; 8]), 0); 29];
-        let mut shorts = [(0, 0, 0); 14];
-        let mut used = 0;
-        for (i, (&width, length)) in others[1..].iter().zip(&mut lengths).enumerate() {
-            let code = codes.next(width);
-            if width == 0 || u32::from(width) > ROOT {
-                continue;
-            }
-            let entry = LITERALS[257 + i] + u32::from(width) * 0x101;
-            *length = (width, Step::number(entry, 0, 0), code);
-            let base = (entry >> 16) as usize;
-            for extra in 0..1 << ((entry & 0xff) - u32::from(width)) {
-                if base + extra <= SHORT {
-                    shorts[used] = (entry & 0xff, code | extra << width, base + extra);
-                    used += 1;
+    /// Combine the codes that `tables` were last built from, `lit` being the
+    /// widths of the literals and lengths. Distances beyond `window` stay with
+    /// `tables`, which rejects them.
+    pub(crate) fn build(&mut self, tables: &Tables, lit: &[u8], window: usize) {
+        // How much of all codes the lengths from `SHORT` to `LONG` take is about
+        // how often they occur. From one in 32 on, larger copies pay off.
+        let widths = lit.iter().skip(268).take(5).filter(|&&width| width != 0);
+        let often: u32 = widths.map(|&width| 1 << (15 - width)).sum();
+        self.long = often >= 1 << (15 - 5);
+        let longest = if self.long { LONG } else { SHORT };
+        let mut distances = Group::<32>::EMPTY;
+        let near = ..2 * window.ilog2() as usize;
+        let mut codes = Codes::new(&tables.dist_order);
+        for width in 1..=ROOT as usize {
+            for (code, symbol) in codes.next(width) {
+                if near.contains(&symbol) {
+                    distances.add(code, symbol);
                 }
             }
+            distances.ends[width] = distances.used;
         }
-        let known = dist.len().min(2 * window.ilog2() as usize);
-        let mut codes = Codes::new(dist);
-        for &width in &dist[..known.min(FAR)] {
-            codes.next(width);
-        }
-        let distances = Group::<32>::new(&dist[known.min(FAR)..known], FAR, &mut codes);
 
+        let mut literals = Group::<256>::EMPTY;
+        let mut codes = Codes::new(&tables.lit_order);
+        // Lengths of up to `longest`, with their extra bits as part of the code.
+        let mut shorts = [(0, 0, 0); LONG - 2];
+        let mut used = 0;
         // Double the table for each width, then write what has that width. So
         // every distinct entry is written once and then replicated in bulk.
         self.totals[0] = SPLIT;
@@ -136,16 +137,31 @@ impl Steps {
             let half = 1 << (width - 1);
             self.totals.copy_within(..half, half);
             self.entries.copy_within(..half, half);
-            for &(code, byte) in literals.of(width) {
-                let step = Step::literals(1) | u64::from(byte);
-                self.set(code.into(), width as u8, Step(step.to_le_bytes()));
-            }
-            for &(own, step, code) in &lengths {
-                if usize::from(own) == width {
-                    let extra = step.low().count_ones() as u8;
-                    self.set(code, SPLIT + own + extra, step);
+            for (code, symbol) in codes.next(width) {
+                if symbol < 256 {
+                    literals.add(code, symbol);
+                    let step = Step::literals(1) | symbol as u64;
+                    self.set(code, width as u8, Step(step.to_le_bytes()));
+                    continue;
+                }
+                // The end of the block stays with `tables`, as do the invalid
+                // lengths. All that is not written is `SPLIT`.
+                if !(257..286).contains(&symbol) {
+                    continue;
+                }
+                let entry = LITERALS[symbol] + width as u32 * 0x101;
+                self.set(code, SPLIT + entry as u8, Step::number(entry, 0, 0));
+                let base = (entry >> 16) as usize;
+                if base <= longest {
+                    for extra in 0..1 << ((entry & 0xff) - width as u32) {
+                        if base + extra <= longest {
+                            shorts[used] = (entry & 0xff, code | extra << width, base + extra);
+                            used += 1;
+                        }
+                    }
                 }
             }
+            literals.ends[width] = literals.used;
             for first in 1..width {
                 let (firsts, seconds) = (literals.of(first), literals.of(width - first));
                 // Long inner loops, as leaving each is hard to predict.
@@ -175,6 +191,9 @@ impl Steps {
                 };
                 for &(high, symbol) in distances.of(rest) {
                     let entry = DISTANCES[usize::from(symbol)] + rest as u32 * 0x101;
+                    if ((entry >> 16) as usize) < length {
+                        continue;
+                    }
                     let code = low | usize::from(high) << bits;
                     let total = bits + (entry & 0xff);
                     self.set(code, total as u8, Step::number(entry, bits, length));
@@ -190,80 +209,74 @@ impl Steps {
     }
 }
 
-/// The first distance symbol whose base is at least `SHORT`.
-const FAR: usize = 8;
+/// Hands out the codes of one alphabet, width by width.
+struct Codes<'a> {
+    counts: &'a [usize; 16],
+    symbols: &'a [u16],
+    code: usize,
+}
 
-/// Hands out the codes of one alphabet, in the order of its symbols.
-struct Codes([u16; 16]);
-
-impl Codes {
-    fn new(widths: &[u8]) -> Self {
-        let mut counts = [0u16; 16];
-        for &width in widths {
-            counts[usize::from(width & 15)] += 1;
+impl<'a> Codes<'a> {
+    fn new(order: &'a Order) -> Self {
+        Self {
+            counts: &order.counts,
+            symbols: &order.symbols,
+            code: 0,
         }
-        counts[0] = 0;
-        let mut code = 0u16;
-        for count in &mut counts {
-            let first = code;
-            code = first.wrapping_add(*count).wrapping_mul(2);
-            *count = first;
-        }
-        Self(counts)
     }
 
-    /// Bit-reversed, as it appears in the stream.
+    /// The codes of the next width, bit-reversed as they appear in the stream,
+    /// and their symbols.
     #[inline(always)]
-    fn next(&mut self, width: u8) -> usize {
-        let next = &mut self.0[usize::from(width & 15)];
-        let code = *next;
-        *next = code.wrapping_add(1);
-        usize::from(code.reverse_bits().wrapping_shr(16 - u32::from(width)))
+    fn next(&mut self, width: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
+        let (now, later) = self.symbols.split_at(self.counts[width]);
+        self.symbols = later;
+        let first = self.code * 2;
+        self.code = first + now.len();
+        now.iter()
+            .enumerate()
+            .map(move |(i, &symbol)| (reversed(first + i, width), symbol.into()))
     }
 }
 
-/// Codes and their symbols, sorted by width. Leaves out widths above `ROOT`.
+/// Codes and their symbols, sorted by width.
 struct Group<const N: usize> {
     codes: [(u16, u8); N],
-    ends: [u16; 16],
+    used: usize,
+    /// Where the codes of each width end.
+    ends: [usize; ROOT as usize + 1],
 }
 
 impl<const N: usize> Group<N> {
-    fn new(widths: &[u8], from: usize, codes: &mut Codes) -> Self {
-        let mut ends = [0u16; 16];
-        for &width in widths {
-            ends[usize::from(width & 15)] += 1;
-        }
-        ends[0] = 0;
-        let mut sum = 0;
-        for end in &mut ends {
-            let start = sum;
-            sum += *end;
-            *end = start;
-        }
-        let mut group = Self {
-            codes: [(0, 0); N],
-            ends,
-        };
-        for (i, &width) in widths.iter().enumerate() {
-            if width != 0 {
-                let at = &mut group.ends[usize::from(width & 15)];
-                group.codes[usize::from(*at)] = (codes.next(width) as u16, (from + i) as u8);
-                *at += 1;
-            }
-        }
-        group
+    const EMPTY: Self = Self {
+        codes: [(0, 0); N],
+        used: 0,
+        ends: [0; ROOT as usize + 1],
+    };
+
+    #[inline(always)]
+    fn add(&mut self, code: usize, symbol: usize) {
+        self.codes[self.used] = (code as u16, symbol as u8);
+        self.used += 1;
     }
 
     fn of(&self, width: usize) -> &[(u16, u8)] {
-        &self.codes[self.ends[width - 1].into()..self.ends[width].into()]
+        &self.codes[self.ends[width - 1]..self.ends[width]]
     }
 }
 
 /// Like `codes`, for `steps` built from `tables`. Needs `BEFORE` bytes of output
 /// before `span.at`, and returns at once without them.
-#[inline(never)]
 pub(super) fn codes(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
+    if steps.long {
+        codes_copying::<LONG>(span, tables, steps);
+    } else {
+        codes_copying::<SHORT>(span, tables, steps);
+    }
+}
+
+#[inline(never)]
+fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
     // Locals stay in registers.
     let (mut bits, mut rest, mut at) = (span.bits, span.input, span.at);
     // As in the other loop, start a step only before the limit.
@@ -287,20 +300,40 @@ pub(super) fn codes(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
         if total < SPLIT_TOTAL {
             macro_rules! whole {
                 () => {
+                    if at > end {
+                        break Ok(State::Codes);
+                    }
                     let word = bits.word;
                     bits.consume(total);
                     total = steps.total(bits.word);
                     let step = steps.step(word);
                     // Copy over the literals or after them, every time, to avoid
-                    // a branch that is hard to predict. Too great a distance
-                    // wraps around, so one check covers it and the end.
+                    // a branch that is hard to predict. A copy starts before
+                    // `at`, so only too great a distance, which wraps around,
+                    // is past `end`.
                     let (count, distance) = (step.count(), step.value(word));
                     let from = (at + count).wrapping_sub(distance);
-                    if from > out.len() - SHORT {
+                    if from > end {
                         break Err(Error::Malformed);
                     }
-                    out[at..at + 2].copy_from_slice(&step.low().to_le_bytes());
-                    out.copy_within(from..from + SHORT, at + count);
+                    // The compiler would pass 16 bytes at once through memory.
+                    let copied = &out[from..from + MOST];
+                    let first = u64::from_le_bytes(array(&copied[..8]));
+                    let second = u64::from_le_bytes(array(&copied[8..16]));
+                    // Read before the writes below, which may overlap it.
+                    let more = (MOST == LONG).then(|| {
+                        let third = u64::from_le_bytes(array(&copied[16..24]));
+                        (third, u64::from_le_bytes(array(&copied[24..32])))
+                    });
+                    // Room for any `count`, so this is the only other check.
+                    let to = &mut out[at..at + ROOM];
+                    to[..2].copy_from_slice(&step.low().to_le_bytes());
+                    to[count..count + 8].copy_from_slice(&first.to_le_bytes());
+                    to[count + 8..count + 16].copy_from_slice(&second.to_le_bytes());
+                    if let Some((third, fourth)) = more {
+                        to[count + 16..count + 24].copy_from_slice(&third.to_le_bytes());
+                        to[count + 24..count + 32].copy_from_slice(&fourth.to_le_bytes());
+                    }
                     at += step.made();
                 };
             }
@@ -312,8 +345,7 @@ pub(super) fn codes(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
             continue;
         }
         let word = bits.word;
-        let length;
-        if total == SPLIT_TOTAL {
+        let length = if total == SPLIT_TOTAL {
             rarely();
             let entry = tables.lit.resolve(tables.lit.root::<true>(word), word);
             bits.consume(entry);
@@ -330,11 +362,11 @@ pub(super) fn codes(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
                 }
                 break Ok(State::EndBlock);
             }
-            length = Bits::value_in(word, entry);
+            Bits::value_in(word, entry)
         } else {
             bits.consume(total - SPLIT_TOTAL);
-            length = steps.step(word).value(word);
-        }
+            steps.step(word).value(word)
+        };
         // Of 64 bits, a length takes at most 20 and a distance 28. That leaves
         // enough for the next lookup.
         let mut entry = tables.dist.root::<true>(bits.word);
@@ -349,31 +381,34 @@ pub(super) fn codes(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
         bits.consume(entry);
         total = steps.total(bits.word);
         let distance = Bits::value_in(word, entry);
-        if distance > at {
+        let from = at.wrapping_sub(distance);
+        if from > end {
             break Err(Error::Malformed);
         }
         bits.fill(&mut rest);
         if distance >= FAST {
-            copy_far(out, at, distance, length);
+            let copied: [u8; FAST] = array(&out[from..from + FAST]);
+            out[at..at + FAST].copy_from_slice(&copied);
+            // As both start by `end`, these ranges need no other limit, which
+            // would take a register from the rest of the loop.
+            let mut i = FAST;
+            while i < length.min(LONGEST) {
+                let copied: [u8; FAST] = array(&out[from..from + ROOM][i..i + FAST]);
+                out[at..at + ROOM][i..i + FAST].copy_from_slice(&copied);
+                i += FAST;
+            }
         } else {
-            copy_roomy(out, &mut run, at, distance, length);
+            copy_roomy(&mut out[..at + ROOM], &mut run, at, distance, length);
         }
         at += length;
     };
     (span.bits, span.input, span.at) = (bits, rest, at);
 }
 
-/// Like `copy_roomy`, for a distance of at least `FAST`.
 #[inline(always)]
-fn copy_far(out: &mut [u8], at: usize, distance: usize, length: usize) {
-    let from = at - distance;
-    out.copy_within(from..from + FAST, at);
-    let mut i = FAST;
-    while i < length {
-        out.copy_within(from + i..from + i + FAST, at + i);
-        i += FAST;
-    }
+fn array<const N: usize>(bytes: &[u8]) -> [u8; N] {
+    bytes.try_into().expect("length is N")
 }
 
-/// One copy of this size covers most matches.
+/// One copy of this size covers most matches, from at least as far back.
 const FAST: usize = SLACK;

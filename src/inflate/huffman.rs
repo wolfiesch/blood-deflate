@@ -120,18 +120,19 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
         &mut self,
         widths: &[u8],
         symbols: &[u32],
-        sorted: &mut [u16; 288],
+        order: &mut Order,
         partial: bool,
         empty: bool,
     ) -> Result<(), Error> {
-        let mut counts = [0usize; 16];
+        order.counts = [0; 16];
         // Small blocks leave most symbols unused, in long stretches.
         let unused = |widths: &[u8]| widths == [0; 8];
         for widths in widths.chunks(8).filter(|widths| !unused(widths)) {
             for &width in widths {
-                counts[width as usize & 15] += 1;
+                order.counts[width as usize & 15] += 1;
             }
         }
+        let (counts, sorted) = (&order.counts, &mut order.symbols);
         let mut offset = [0usize; 16];
         let mut space = 0;
         let mut used = 0;
@@ -167,7 +168,7 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
             return Ok(());
         }
 
-        // Visit codes in order, held bit-reversed as they appear in the stream.
+        // Visit codes in order, and store by their bits as in the stream.
         // The filled part doubles whenever the width grows, so each root entry
         // is written once per symbol and then replicated in bulk.
         let mut sorted = &sorted[..used];
@@ -183,9 +184,10 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
             filled *= 2;
             let (now, later) = sorted.split_at(counts[width]);
             sorted = later;
+            code *= 2;
             for &symbol in now {
-                table[code] = packed(symbol, width);
-                code = following(code, filled);
+                table[reversed(code, width)] = packed(symbol, width);
+                code += 1;
             }
         }
         self.mask = filled - 1;
@@ -193,11 +195,15 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
         let mut end = root;
         let mut start = 0;
         let mut prefix = usize::MAX;
+        let mut next = code;
         while !sorted.is_empty() {
             width += 1;
             let (now, later) = sorted.split_at(counts[width]);
             sorted = later;
+            next *= 2;
             for (i, &symbol) in now.iter().enumerate() {
+                let code = reversed(next, width);
+                next += 1;
                 if code & (root - 1) != prefix {
                     prefix = code & (root - 1);
                     start = end;
@@ -216,30 +222,39 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
                     .iter_mut()
                     .step_by(step)
                     .for_each(|e| *e = packed);
-                code = following(code, 1 << width);
             }
         }
         Ok(())
     }
 }
 
-/// Add one to a bit-reversed code of width log2(`size`), wrapping to zero.
+/// The symbols of one alphabet in the order of their codes: by width, then by
+/// value.
+pub(crate) struct Order {
+    /// How many symbols have each width, except for width 0.
+    pub(crate) counts: [usize; 16],
+    pub(crate) symbols: [u16; 288],
+}
+
+impl Order {
+    const EMPTY: Self = Self {
+        counts: [0; 16],
+        symbols: [0; 288],
+    };
+}
+
+/// Codes are sent from the top bit down, but looked up from the bottom up.
 #[inline(always)]
-fn following(code: usize, size: usize) -> usize {
-    let clear = code ^ (size - 1);
-    if clear == 0 {
-        return 0;
-    }
-    let bit = 1 << clear.ilog2();
-    code & (bit - 1) | bit
+pub(crate) fn reversed(code: usize, width: usize) -> usize {
+    usize::from((code as u16).reverse_bits() >> (16 - width))
 }
 
 pub(crate) struct Tables {
     pub(crate) lit: LitTable,
     /// Holds the precode while a dynamic header is read.
     pub(crate) dist: DistTable,
-    /// Scratch for building: the symbols in the order of their codes.
-    sorted: [u16; 288],
+    pub(crate) lit_order: Order,
+    pub(crate) dist_order: Order,
 }
 
 impl Tables {
@@ -253,7 +268,8 @@ impl Tables {
                 entries: [0; 512],
                 mask: 0,
             },
-            sorted: [0; 288],
+            lit_order: Order::EMPTY,
+            dist_order: Order::EMPTY,
         })
     }
 
@@ -264,7 +280,7 @@ impl Tables {
 
     pub(crate) fn precode(&mut self, widths: &[u8]) -> Result<(), Error> {
         self.dist
-            .build(widths, &PRECODE, &mut self.sorted, false, false)
+            .build(widths, &PRECODE, &mut self.dist_order, false, false)
     }
 
     /// Distances beyond `window`, a power of two from 256 to 32768, decode as
@@ -272,11 +288,11 @@ impl Tables {
     /// between two codes and matches need no check of their own.
     pub(crate) fn codes(&mut self, lit: &[u8], dist: &[u8], window: usize) -> Result<(), Error> {
         self.lit
-            .build(lit, &LITERALS, &mut self.sorted, true, false)?;
+            .build(lit, &LITERALS, &mut self.lit_order, true, false)?;
         let mut distances = DISTANCES;
         distances[2 * window.ilog2() as usize..].fill(SPECIAL);
         self.dist
-            .build(dist, &distances, &mut self.sorted, true, true)
+            .build(dist, &distances, &mut self.dist_order, true, true)
     }
 }
 
@@ -315,7 +331,8 @@ pub(crate) static FIXED: Tables = {
             entries: dist,
             mask: (1 << 8) - 1,
         },
-        sorted: [0; 288],
+        lit_order: Order::EMPTY,
+        dist_order: Order::EMPTY,
     }
 };
 
