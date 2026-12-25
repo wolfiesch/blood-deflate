@@ -3,7 +3,8 @@
 use alloc::vec::Vec;
 
 use crate::common::{
-    distance_index, extend_match, hash_factor, pack_match, BitWriter, Leading, LEN_SYM, MAX_MATCH,
+    distance_index, extend_match, hash_factor, load_u64, pack_match, BitWriter, Leading, LEN_SYM,
+    MAX_MATCH, WINDOW,
 };
 use crate::huff::{emit_block_choice, BlockPlan, FIXED_LITERALS};
 
@@ -28,7 +29,7 @@ pub(crate) fn small(
         let slots = input.len().next_power_of_two();
         let links = crate::sized(&mut scratch.links, slots + input.len());
         let (head, prev) = links.split_at_mut(slots);
-        head.fill(u16::MAX);
+        head.fill(0);
         encode::<1_024>(w, out, input, scratch.prefix, Chains { head, prev });
     } else if input.len() <= 256 {
         encode::<256>(
@@ -37,7 +38,7 @@ pub(crate) fn small(
             input,
             0,
             Chains {
-                head: &mut [u16::MAX; 256],
+                head: &mut [0; 256],
                 prev: &mut [0; 256],
             },
         );
@@ -48,7 +49,7 @@ pub(crate) fn small(
             input,
             0,
             Chains {
-                head: &mut [u16::MAX; 1024],
+                head: &mut [0; 1024],
                 prev: &mut [0; 1024],
             },
         );
@@ -72,31 +73,63 @@ impl Chains<'_> {
         *slot = at as u16;
     }
 
+    /// The longest and then nearest match among the first `limit` links. Every chain ends at
+    /// position 0, which links to itself. Extra visits there are harmless: if its first three
+    /// bytes match, it really is on the chain. So several links can go by between branches.
     fn find(&self, input: &[u8], at: usize, limit: usize) -> (usize, usize) {
+        const STEPS: usize = 2;
+        let Some(&word) = input[at..].leading::<8>() else {
+            return self.search(input, at, limit);
+        };
+        let word = u64::from_le_bytes(word);
+        let (mut best, mut dist) = (2, 0);
+        let mut from = usize::from(self.prev[at]);
+        for _ in 0..limit / STEPS {
+            let mut last = 0;
+            for _ in 0..STEPS {
+                let len = ((word ^ load_u64(input, from)).trailing_zeros() >> 3) as usize;
+                let back = at - from;
+                let better = (len > best) & (back <= WINDOW);
+                best = if better { len } else { best };
+                dist = if better { back } else { dist };
+                last = from;
+                from = usize::from(self.prev[from]);
+            }
+            if last == 0 {
+                break;
+            }
+        }
+        if best < 8 {
+            (best, dist)
+        } else {
+            self.search(input, at, limit)
+        }
+    }
+
+    /// `find` for matches of eight bytes or more, and near the end of the input.
+    fn search(&self, input: &[u8], at: usize, limit: usize) -> (usize, usize) {
         let max = (input.len() - at).min(MAX_MATCH);
-        let mut best = 2;
-        let mut dist = 0;
-        let mut link = self.prev[at];
+        let (mut best, mut dist) = (2, 0);
+        let mut from = usize::from(self.prev[at]);
         for _ in 0..limit {
-            if link == u16::MAX {
+            let back = at - from;
+            if back == 0 || back > WINDOW {
                 break;
             }
-            let from = usize::from(link);
-            if at - from > crate::common::WINDOW {
-                break;
-            }
-            if input[from + best] == input[at + best] && input[from..from + 3] == input[at..at + 3]
-            {
-                let len = extend_match(input, at, from, 3, max);
+            if input[from + best] == input[at + best] {
+                let len = extend_match(input, at, from, 0, max);
                 if len > best {
                     best = len;
-                    dist = at - from;
+                    dist = back;
                     if best == max {
                         break;
                     }
                 }
             }
-            link = self.prev[from];
+            if from == 0 {
+                break;
+            }
+            from = usize::from(self.prev[from]);
         }
         (best, dist)
     }

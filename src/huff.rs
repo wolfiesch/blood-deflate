@@ -46,7 +46,11 @@ fn repair_huffman_lengths(order: &[u32], limit: usize, lens: &mut [u8]) {
 }
 
 /// Stable counting pass on one byte of the frequency in `(frequency << 9) | symbol`.
-fn radix_pass<const SHIFT: u32>(src: &[u32], dst: &mut [u32; 512], counts: &mut [u16; 256]) {
+fn radix_pass<const SHIFT: u32, const SLOTS: usize>(
+    src: &[u32],
+    dst: &mut [u32; SLOTS],
+    counts: &mut [u16; 256],
+) {
     let mut start = 0;
     for count in counts.iter_mut() {
         let n = *count;
@@ -55,27 +59,27 @@ fn radix_pass<const SHIFT: u32>(src: &[u32], dst: &mut [u32; 512], counts: &mut 
     }
     for &leaf in src {
         let position = &mut counts[(leaf >> SHIFT) as u8 as usize];
-        dst[usize::from(*position) & 511] = leaf;
+        dst[usize::from(*position) & (SLOTS - 1)] = leaf;
         *position += 1;
     }
 }
 
 /// Two queues, both in ascending weight order. Leaves win ties, then earlier symbols/parents.
 /// A consumed weight slot becomes a parent index, then a depth in the reverse pass.
-fn merge_leaves<const WIDE: bool>(
-    leaves: &mut [u32; 512],
+fn merge_leaves<const WIDE: bool, const SLOTS: usize>(
+    leaves: &mut [u32; SLOTS],
     count: usize,
     freqs: &[u32],
     limit: usize,
     lens: &mut [u8],
 ) {
-    let mut nodes = [u64::MAX; 512];
+    let mut nodes = [u64::MAX; SLOTS];
     leaves[count] = u32::MAX;
     let (mut leaf, mut node) = (0, 0);
     for parent in 0..count - 1 {
         let mut weight = 0;
         for _ in 0..2 {
-            let entry = &mut leaves[leaf & 511];
+            let entry = &mut leaves[leaf & (SLOTS - 1)];
             let left = if WIDE {
                 if leaf == count {
                     u64::MAX
@@ -85,7 +89,7 @@ fn merge_leaves<const WIDE: bool>(
             } else {
                 u64::from(*entry >> 9)
             };
-            let right = &mut nodes[node & 511];
+            let right = &mut nodes[node & (SLOTS - 1)];
             if left <= *right {
                 weight += left;
                 *entry = (*entry & 511) | ((parent as u32) << 9);
@@ -101,11 +105,11 @@ fn merge_leaves<const WIDE: bool>(
     let root = count - 2;
     nodes[root] = 0;
     for i in (0..root).rev() {
-        nodes[i] = nodes[nodes[i] as usize & 511] + 1;
+        nodes[i] = nodes[nodes[i] as usize & (SLOTS - 1)] + 1;
     }
     let mut deepest = 0;
     for &entry in &leaves[..count] {
-        let depth = nodes[(entry >> 9) as usize & 511] + 1;
+        let depth = nodes[(entry >> 9) as usize & (SLOTS - 1)] + 1;
         lens[entry as usize & 511] = depth as u8;
         deepest = deepest.max(depth);
     }
@@ -116,9 +120,10 @@ fn merge_leaves<const WIDE: bool>(
 
 /// The usual path packs nine-bit symbol IDs below their weights. Above the sentinel threshold
 /// the same merge reads weights from the original histogram and uses a wide sentinel instead.
-fn huffman_lengths_into(freqs: &[u32], limit: usize, lens: &mut [u8]) {
+/// `SLOTS` is a power of two above the alphabet size.
+fn huffman_lengths_into<const SLOTS: usize>(freqs: &[u32], limit: usize, lens: &mut [u8]) {
     lens.fill(0);
-    let mut packed = [0u32; 512];
+    let mut packed = [0u32; SLOTS];
     let mut low = [0u16; 256];
     let (mut max, mut total, mut count) = (0, 0u64, 0);
     for (s, &f) in freqs.iter().enumerate() {
@@ -142,32 +147,39 @@ fn huffman_lengths_into(freqs: &[u32], limit: usize, lens: &mut [u8]) {
     }
     if max >= 0x0040_0000 || total >= 0x007f_fff0 {
         packed[..count].sort_unstable_by_key(|&p| (freqs[p as usize & 511], p & 511));
-        merge_leaves::<true>(&mut packed, count, freqs, limit, lens);
+        merge_leaves::<true, SLOTS>(&mut packed, count, freqs, limit, lens);
         return;
     }
     if max >= 65_536 {
         packed[..count].sort_unstable();
     } else {
-        let mut sorted = [0u32; 512];
-        radix_pass::<9>(&packed[..count], &mut sorted, &mut low);
+        let mut sorted = [0u32; SLOTS];
+        radix_pass::<9, SLOTS>(&packed[..count], &mut sorted, &mut low);
         if max < 256 {
-            merge_leaves::<false>(&mut sorted, count, freqs, limit, lens);
+            merge_leaves::<false, SLOTS>(&mut sorted, count, freqs, limit, lens);
             return;
         }
         let mut high = [0u16; 256];
         for &entry in &sorted[..count] {
             high[(entry >> 17) as u8 as usize] += 1;
         }
-        radix_pass::<17>(&sorted[..count], &mut packed, &mut high);
+        radix_pass::<17, SLOTS>(&sorted[..count], &mut packed, &mut high);
     }
-    merge_leaves::<false>(&mut packed, count, freqs, limit, lens);
+    merge_leaves::<false, SLOTS>(&mut packed, count, freqs, limit, lens);
 }
 
 /// Canonical codes, reversed for DEFLATE's least-significant-bit-first writer.
 fn canonical_codes<const N: usize>(lens: &[u8; N]) -> [u32; N] {
-    let mut counts = [0u32; 16];
-    for &width in lens {
-        counts[usize::from(width) & 15] += 1;
+    // Most symbols are unused, and repeated adds to one counter wait for each other.
+    let (mut counts, mut odd) = ([0u32; 16], [0u32; 16]);
+    for pair in lens.chunks(2) {
+        counts[usize::from(pair[0]) & 15] += 1;
+        if let Some(&width) = pair.get(1) {
+            odd[usize::from(width) & 15] += 1;
+        }
+    }
+    for (count, odd) in counts.iter_mut().zip(odd) {
+        *count += odd;
     }
     let mut next = [0u32; 16];
     for i in 2..16 {
@@ -215,8 +227,8 @@ impl BlockPlan {
     }
 
     fn plan_block_into(&mut self, lit_freq: &[u32; 286], dist_freq: &[u32; 30]) {
-        huffman_lengths_into(lit_freq, 15, &mut self.lit_lens);
-        huffman_lengths_into(dist_freq, 15, &mut self.dist_lens);
+        huffman_lengths_into::<512>(lit_freq, 15, &mut self.lit_lens);
+        huffman_lengths_into::<32>(dist_freq, 15, &mut self.dist_lens);
         self.hlit = self
             .lit_lens
             .iter()
@@ -261,7 +273,7 @@ impl BlockPlan {
             cl_freq[usize::from(symbol)] += 1;
             i += run;
         }
-        huffman_lengths_into(&cl_freq, 7, &mut self.cl_lens);
+        huffman_lengths_into::<32>(&cl_freq, 7, &mut self.cl_lens);
         self.hclen = CL_ORDER
             .iter()
             .rposition(|&s| self.cl_lens[s] != 0)
