@@ -292,6 +292,65 @@ fn longest_codes_and_singleton_trees() {
     stream(&bits.data, &[], false, &[(1, 1)]);
 }
 
+// The decoder copies a match at once if its length and distance allow it, up to
+// one of two lengths, which it picks by the codes of the block.
+#[test]
+fn short_matches_at_every_close_distance() {
+    let numbers = |first: usize, plain: usize, step: usize, count: usize| {
+        let mut base = first;
+        let next = move |i: usize| {
+            let extra = if i < plain { 0 } else { i / step - 1 };
+            base += 1 << extra;
+            (base - (1 << extra), extra)
+        };
+        (0..count).map(next).collect::<Vec<_>>()
+    };
+    let lengths = numbers(3, 8, 4, 18);
+    let distances = numbers(1, 4, 2, 13);
+    for (i, &(length, length_extra)) in lengths.iter().enumerate() {
+        // Whether other lengths, of 17 and 18, seem to be frequent.
+        for often in [false, true] {
+            let other = if often && i != 11 { 268 } else { b'b' as usize };
+            let mut lit = [0; 286];
+            (lit[257 + i], lit[other]) = (1, 2);
+            (lit[b'a' as usize], lit[256]) = (3, 3);
+            for (j, &(distance, distance_extra)) in distances.iter().enumerate() {
+                let mut dist = [0; 30];
+                (dist[j], dist[if j == 0 { 1 } else { 0 }]) = (1, 1);
+                let mut expected: Vec<u8> = (0..300u32).map(|i| (i * i / 7) as u8).collect();
+                let mut bits = Stream::stored(&expected);
+                bits.dynamic(&lit, &dist);
+                let mut round = 0;
+                // Smaller blocks are not worth the setup.
+                while bits.data.len() < 9000 {
+                    let more = round % (1 << length_extra);
+                    let farther = (round >> length_extra) % (1 << distance_extra);
+                    // After one literal, two or none.
+                    for _ in 0..round % 3 {
+                        bits.code(6, 3);
+                    }
+                    expected.resize(expected.len() + round % 3, b'a');
+                    bits.code(0, 1);
+                    bits.put(more as u32, length_extra);
+                    bits.code((j != 0) as u32, 1);
+                    bits.put(farther as u32, distance_extra);
+                    for _ in 0..length + more {
+                        expected.push(expected[expected.len() - distance - farther]);
+                    }
+                    round += 1;
+                }
+                bits.code(7, 3);
+                let case = (length, distance, often);
+                assert!(
+                    decompress_to_vec(&bits.data).unwrap() == expected,
+                    "{case:?}"
+                );
+                stream(&bits.data, &expected, false, &[(5000, 1024)]);
+            }
+        }
+    }
+}
+
 #[test]
 fn maximum_distance_wraps_history_across_blocks_and_calls() {
     let mut expected: Vec<_> = (0..49000).map(|i| (i % 251) as u8).collect();

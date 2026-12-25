@@ -82,7 +82,7 @@ enum Stop {
 struct Dynamic {
     tables: Box<Tables>,
     steps: Box<Steps>,
-    /// Whether `steps` still have to be built from `lengths`.
+    /// Whether `steps` still have to be built from `tables`.
     separate: bool,
     /// Input seen in this block, and in the last one of this stream.
     seen: usize,
@@ -518,8 +518,8 @@ impl Decoder {
                             d.tables.widen();
                         }
                         if whole && d.separate {
-                            let (lit, dist) = d.lengths[..d.total].split_at(d.lit_count);
-                            d.steps.build(lit, dist, self.window);
+                            d.steps
+                                .build(&d.tables, &d.lengths[..d.lit_count], self.window);
                             d.separate = false;
                         }
                     }
