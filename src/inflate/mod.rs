@@ -81,7 +81,8 @@ enum Stop {
 // Blood's read_dynamic_lengths, split at every field that may need input.
 struct Dynamic {
     tables: Box<Tables>,
-    steps: Box<Steps>,
+    /// Allocated when first built, as short streams never need them.
+    steps: Option<Box<Steps>>,
     /// Whether `steps` still have to be built from `tables`.
     separate: bool,
     /// Input seen in this block, and in the last one of this stream.
@@ -94,6 +95,23 @@ struct Dynamic {
 }
 
 impl Dynamic {
+    // Apart from the main function, which only calls it once per decoder.
+    #[cold]
+    #[inline(never)]
+    fn new() -> Box<Self> {
+        Box::new(Self {
+            tables: Tables::new(),
+            steps: None,
+            separate: false,
+            seen: 0,
+            before: 0,
+            lengths: [0; 320],
+            lit_count: 0,
+            total: 0,
+            index: 0,
+        })
+    }
+
     fn start(&mut self, header: usize) -> Result<State, Error> {
         self.lit_count = (header & 31) + 257;
         let dist_count = ((header >> 5) & 31) + 1;
@@ -172,7 +190,9 @@ struct Decoder {
     window: usize,
     compatible: bool,
     adler: simd_adler32::Adler32,
-    dynamic: Box<Dynamic>,
+    /// Allocated for the first block that needs it, as many short streams only
+    /// use the fixed codes.
+    dynamic: Option<Box<Dynamic>>,
 }
 
 impl fmt::Debug for Inflater {
@@ -199,17 +219,7 @@ impl Inflater {
                 window: WINDOW,
                 compatible: false,
                 adler: simd_adler32::Adler32::new(),
-                dynamic: Box::new(Dynamic {
-                    tables: Tables::new(),
-                    steps: Box::new(Steps::EMPTY),
-                    separate: false,
-                    seen: 0,
-                    before: 0,
-                    lengths: [0; 320],
-                    lit_count: 0,
-                    total: 0,
-                    index: 0,
-                }),
+                dynamic: None,
             },
             history: History::default(),
             pending: 0,
@@ -235,7 +245,9 @@ impl Inflater {
         decoder.zlib = zlib;
         decoder.window = WINDOW;
         decoder.adler.reset();
-        (decoder.dynamic.seen, decoder.dynamic.before) = (0, 0);
+        if let Some(d) = &mut decoder.dynamic {
+            (d.seen, d.before) = (0, 0);
+        }
         self.history.clear();
         self.pending = 0;
         self.total_in = 0;
@@ -438,7 +450,9 @@ impl Decoder {
                         }
                         1 => {
                             if self.window < WINDOW {
-                                self.dynamic.fixed(self.window)?;
+                                self.dynamic
+                                    .get_or_insert_with(Dynamic::new)
+                                    .fixed(self.window)?;
                                 self.fixed = false;
                             }
                             State::Codes
@@ -469,10 +483,12 @@ impl Decoder {
                 }
                 State::DynamicHeader => {
                     let header = need!(self.bits.read(input, 14));
-                    self.dynamic.start(header as usize)?
+                    self.dynamic
+                        .get_or_insert_with(Dynamic::new)
+                        .start(header as usize)?
                 }
                 State::Precode(count) => {
-                    let d = &mut *self.dynamic;
+                    let d = &mut **self.dynamic.get_or_insert_with(Dynamic::new);
                     while d.index < count {
                         d.lengths[CL_ORDER[d.index]] = need!(self.bits.read(input, 3)) as u8;
                         d.index += 1;
@@ -482,7 +498,7 @@ impl Decoder {
                     State::Lengths
                 }
                 State::Lengths => {
-                    let d = &mut *self.dynamic;
+                    let d = &mut **self.dynamic.get_or_insert_with(Dynamic::new);
                     let (mut bits, mut rest) = (self.bits, *input);
                     // Four symbols of at most 7 bits, plus 7 extra, fit one refill.
                     while rest.len() >= 8 && d.index < d.total {
@@ -509,8 +525,8 @@ impl Decoder {
                 State::Codes => {
                     let much = input.len() >= MUCH;
                     let mut whole = false;
-                    if !self.fixed {
-                        let d = &mut *self.dynamic;
+                    let mut dynamic = self.dynamic.as_deref_mut().filter(|_| !self.fixed);
+                    if let Some(d) = &mut dynamic {
                         // Input may come in small pieces. Then go by what this
                         // block had so far, or by the last, as most are alike.
                         whole = !d.separate || (d.seen + input.len()).max(d.before) >= PLENTY;
@@ -518,16 +534,18 @@ impl Decoder {
                             d.tables.widen();
                         }
                         if whole && d.separate {
-                            d.steps
-                                .build(&d.tables, &d.lengths[..d.lit_count], self.window);
+                            d.steps.get_or_insert_with(|| Box::new(Steps::EMPTY)).build(
+                                &d.tables,
+                                &d.lengths[..d.lit_count],
+                                self.window,
+                            );
                             d.separate = false;
                         }
                     }
                     let available = input.len();
-                    let tables = if self.fixed {
-                        &FIXED
-                    } else {
-                        &self.dynamic.tables
+                    let (tables, steps, seen) = match dynamic {
+                        Some(d) => (&*d.tables, d.steps.as_deref(), Some(&mut d.seen)),
+                        None => (&FIXED, None, None),
                     };
                     // Most of the buffer first, then up to its last few bytes.
                     let mut span = Span {
@@ -538,14 +556,14 @@ impl Decoder {
                         limit: out.limit,
                         next: Ok(State::Codes),
                     };
-                    if whole {
+                    if let (true, Some(steps)) = (whole, steps) {
                         if span.at < whole::BEFORE {
                             span.limit = span.limit.min(whole::BEFORE);
                             codes::<false>(&mut span, tables);
                             span.limit = out.limit;
                         }
                         if matches!(span.next, Ok(State::Codes)) {
-                            whole::codes(&mut span, tables, &self.dynamic.steps);
+                            whole::codes(&mut span, tables, steps);
                         }
                     }
                     if much && matches!(span.next, Ok(State::Codes)) {
@@ -555,7 +573,9 @@ impl Decoder {
                         codes::<true>(&mut span, tables);
                     }
                     (self.bits, *input, out.at) = (span.bits, span.input, span.at);
-                    self.dynamic.seen += available - input.len();
+                    if let Some(seen) = seen {
+                        *seen += available - input.len();
+                    }
                     let mut next = span.next?;
                     // Near the end of a buffer, go on symbol by symbol. For a
                     // short stream that is much of it.
@@ -594,10 +614,9 @@ impl Decoder {
                     State::Codes
                 }
                 State::Distance(length) => {
-                    let tables = if self.fixed {
-                        &FIXED
-                    } else {
-                        &self.dynamic.tables
+                    let tables = match &self.dynamic {
+                        Some(d) if !self.fixed => &d.tables,
+                        _ => &FIXED,
                     };
                     let distance = need!(self.bits.distance(input, tables, out.at)?);
                     State::Copy { length, distance }

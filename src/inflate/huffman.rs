@@ -124,34 +124,36 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
         partial: bool,
         empty: bool,
     ) -> Result<(), Error> {
-        order.counts = [0; 16];
-        // Small blocks leave most symbols unused, in long stretches.
-        let unused = |widths: &[u8]| widths == [0; 8];
-        for widths in widths.chunks(8).filter(|widths| !unused(widths)) {
-            for &width in widths {
-                order.counts[width as usize & 15] += 1;
+        // Which symbols are used is hard to predict, so collect them without a
+        // branch: the symbol, and its width in the top bits.
+        let mut used = 0;
+        for (i, widths) in widths.chunks(8).enumerate() {
+            // Small blocks leave most symbols unused, in long stretches.
+            if widths == [0; 8] {
+                continue;
             }
+            for (j, &width) in widths.iter().enumerate() {
+                order.used[used] = u16::from(width) << 12 | (i * 8 + j) as u16;
+                used += usize::from(width != 0);
+            }
+        }
+        order.counts = [0; 16];
+        for &symbol in &order.used[..used] {
+            order.counts[usize::from(symbol >> 12)] += 1;
         }
         let (counts, sorted) = (&order.counts, &mut order.symbols);
         let mut offset = [0usize; 16];
         let mut space = 0;
-        let mut used = 0;
+        let mut next = 0;
         for width in 1..16 {
-            offset[width] = used;
-            used += counts[width];
+            offset[width] = next;
+            next += counts[width];
             space += counts[width] << (15 - width);
         }
-        for (i, widths) in widths.chunks(8).enumerate() {
-            if unused(widths) {
-                continue;
-            }
-            for (j, &width) in widths.iter().enumerate() {
-                if width != 0 {
-                    let at = &mut offset[width as usize & 15];
-                    sorted[*at] = (i * 8 + j) as u16;
-                    *at += 1;
-                }
-            }
+        for &symbol in &order.used[..used] {
+            let at = &mut offset[usize::from(symbol >> 12)];
+            sorted[*at] = symbol & 0xfff;
+            *at += 1;
         }
         let table = &mut self.entries[..];
         let root = 1 << ROOT;
@@ -168,7 +170,7 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
             return Ok(());
         }
 
-        // Visit codes in order, and store by their bits as in the stream.
+        // Visit codes in order, held bit-reversed as they appear in the stream.
         // The filled part doubles whenever the width grows, so each root entry
         // is written once per symbol and then replicated in bulk.
         let mut sorted = &sorted[..used];
@@ -184,10 +186,9 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
             filled *= 2;
             let (now, later) = sorted.split_at(counts[width]);
             sorted = later;
-            code *= 2;
             for &symbol in now {
-                table[reversed(code, width)] = packed(symbol, width);
-                code += 1;
+                table[code] = packed(symbol, width);
+                code = following(code, filled);
             }
         }
         self.mask = filled - 1;
@@ -195,15 +196,11 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
         let mut end = root;
         let mut start = 0;
         let mut prefix = usize::MAX;
-        let mut next = code;
         while !sorted.is_empty() {
             width += 1;
             let (now, later) = sorted.split_at(counts[width]);
             sorted = later;
-            next *= 2;
             for (i, &symbol) in now.iter().enumerate() {
-                let code = reversed(next, width);
-                next += 1;
                 if code & (root - 1) != prefix {
                     prefix = code & (root - 1);
                     start = end;
@@ -222,6 +219,7 @@ impl<const ROOT: u32, const SIZE: usize> Table<ROOT, SIZE> {
                     .iter_mut()
                     .step_by(step)
                     .for_each(|e| *e = packed);
+                code = following(code, 1 << width);
             }
         }
         Ok(())
@@ -234,19 +232,32 @@ pub(crate) struct Order {
     /// How many symbols have each width, except for width 0.
     pub(crate) counts: [usize; 16],
     pub(crate) symbols: [u16; 288],
+    /// Scratch for sorting. After the last symbol, one more may be written.
+    used: [u16; 289],
 }
 
 impl Order {
     const EMPTY: Self = Self {
         counts: [0; 16],
         symbols: [0; 288],
+        used: [0; 289],
     };
 }
 
-/// Codes are sent from the top bit down, but looked up from the bottom up.
+/// Add one to a bit-reversed code of width log2(`size`), wrapping to zero.
 #[inline(always)]
-pub(crate) fn reversed(code: usize, width: usize) -> usize {
-    usize::from((code as u16).reverse_bits() >> (16 - width))
+pub(crate) fn following(code: usize, size: usize) -> usize {
+    if cfg!(target_arch = "aarch64") {
+        // One instruction reverses bits here, and the carry out drops off.
+        let one = (size / 2).reverse_bits();
+        return code.reverse_bits().wrapping_add(one).reverse_bits();
+    }
+    let clear = code ^ (size - 1);
+    if clear == 0 {
+        return 0;
+    }
+    let bit = 1 << clear.ilog2();
+    code & (bit - 1) | bit
 }
 
 pub(crate) struct Tables {

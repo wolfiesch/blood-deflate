@@ -2,7 +2,7 @@
 // loop follow libdeflate's decompress_template.h, Copyright 2016 Eric Biggers,
 // MIT, see THIRD-PARTY-NOTICES.md.
 use super::history::{copy_roomy, Run, LONGEST, ROOM, SLACK};
-use super::huffman::{reversed, Bits, Order, Tables};
+use super::huffman::{following, Bits, Order, Tables};
 use super::huffman::{DISTANCES, END, LITERAL, LITERALS, SPECIAL};
 use super::{rarely, Error, Span, State};
 
@@ -213,6 +213,7 @@ impl Steps {
 struct Codes<'a> {
     counts: &'a [usize; 16],
     symbols: &'a [u16],
+    /// The next one, bit-reversed as it appears in the stream.
     code: usize,
 }
 
@@ -225,17 +226,17 @@ impl<'a> Codes<'a> {
         }
     }
 
-    /// The codes of the next width, bit-reversed as they appear in the stream,
-    /// and their symbols.
+    /// The codes of the next width and their symbols.
     #[inline(always)]
     fn next(&mut self, width: usize) -> impl Iterator<Item = (usize, usize)> + '_ {
         let (now, later) = self.symbols.split_at(self.counts[width]);
         self.symbols = later;
-        let first = self.code * 2;
-        self.code = first + now.len();
-        now.iter()
-            .enumerate()
-            .map(move |(i, &symbol)| (reversed(first + i, width), symbol.into()))
+        let next = &mut self.code;
+        now.iter().map(move |&symbol| {
+            let code = *next;
+            *next = following(code, 1 << width);
+            (code, symbol.into())
+        })
     }
 }
 
