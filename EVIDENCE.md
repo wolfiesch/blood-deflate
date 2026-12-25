@@ -1,5 +1,7 @@
 # blood-deflate as a flate2 backend: measurements
 
+Measured with version 0.1.0, unless a section says otherwise. See [Changes in 0.1.1](#changes-in-011) for what is different now.
+
 This compares blood-deflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
 
 ## Reproduce it
@@ -299,6 +301,24 @@ Every case above in which it is slower by either measure, or writes more bytes. 
 - Apple M1, flate2's benchmark: decompress, fresh, 1024 bytes, against sirocco: 0.88
 - Apple M1, flate2's benchmark: decompress, fresh, 4096 bytes, against sirocco: 0.96
 
+## Changes in 0.1.1
+
+Everything above was measured with 0.1.0. Version 0.1.1 is faster at compressing small inputs. The compressed output does not change.
+
+This is the compression speed at level 6 relative to sirocco, for pieces of the Silesia files. In parentheses: the file with the lowest value. "New" means a new compressor for each piece, "reused" means one compressor with `reset`. Above 1.00, blood-deflate is faster.
+
+| Input | Ryzen, new | Ryzen, reused | M1, new | M1, reused |
+|---|---:|---:|---:|---:|
+| 256 bytes | 1.39 (1.21) | 0.99 (0.82) | 1.55 (1.36) | 0.94 (0.79) |
+| 1024 bytes | 1.04 (0.96) | 0.87 (0.79) | 1.10 (0.99) | 0.83 (0.74) |
+| 2048 bytes | 1.17 (0.87) | 1.06 (0.80) | 1.18 (0.94) | 1.00 (0.77) |
+| 4096 bytes | 1.14 (0.78) | 1.08 (0.73) | 1.12 (0.82) | 1.02 (0.75) |
+
+- **1 KiB with a reused compressor** is still slower than sirocco.
+- **4 KiB on an Apple M1.** In 0.1.0, a new compressor for each input could take up to five times as long as usual there, because each one allocated buffers larger than 32 KiB. In 0.1.1, inputs of this size use smaller buffers.
+
+- **Decompressing small inputs.** A new decompressor now allocates the tables for dynamic Huffman codes only when a stream uses them. Its speed has not been compared with the other engines yet.
+
 ## Safety
 
 | Engine | `unsafe` blocks | `unsafe` functions |
@@ -315,6 +335,8 @@ blood-deflate builds with Rust 1.67, the same minimum as flate2.
 ### Fuzzing
 
 `decode` compares results with C zlib, for whole inputs and for inputs in pieces. Its starting inputs include 130 streams from real files. `stream` compresses in random steps and decompresses again. `bytes` and `shapes` compress arbitrary and structured data, and both libdeflate and miniz_oxide must unpack the result. A failure is a crash, a hang, running out of memory or a wrong result.
+
+Version 0.1.0:
 
 | Target | Hours | Inputs | Failures |
 |---|---|---|---|

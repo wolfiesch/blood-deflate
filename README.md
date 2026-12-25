@@ -9,7 +9,7 @@ Fast DEFLATE and zlib compression and decompression in safe Rust.
 - **Portable.** Builds with Rust 1.67 and without `std`. It needs no C compiler and no special CPU features.
 - **Streaming.** Input and output can come in pieces of any size.
 
-This is a first release, and the API may still change.
+This crate is new, and the API may still change.
 
 ## Speed
 
@@ -30,13 +30,12 @@ How many times as fast blood-deflate is as each Rust engine, all through [flate2
 |  | Compress, level 6 | 3.26x (0.1% larger) | 1.78x (0.4% smaller) | 1.19x (0.3% smaller) |
 |  | Compress, level 9 | 3.94x (2.6% smaller) | 3.13x (2.0% smaller) | 0.96x (2.7% smaller) |
 
-Each speed is a geometric mean over the files.
+Each speed is a geometric mean over the files. The charts and the table show version 0.1.0.
 
 [EVIDENCE.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE.md) has every measurement, and a list of every case where blood-deflate is slower or writes more. The main ones:
 
-- **Decompressing many tiny inputs.** With a new decoder for each input, sirocco is faster up to 4 KiB. blood-deflate runs at 0.53 to 0.62 times its speed at 64 bytes, 0.73 to 0.79 at 256 bytes and 0.95 to 0.96 at 4 KiB. If you reuse one decoder with `reset`, it runs at 0.88 to 1.00 times sirocco's speed.
-- **Compressing inputs of about 1 KiB.** At level 6 it runs at 0.89 to 0.91 times sirocco's speed, or 0.71 to 0.77 if both reuse their compressor.
-- **Compressing many 4 KiB inputs on an Apple M1.** Creating a new compressor for each one can take up to five times as long as usual, depending on what the program did before. It happens when each compressor allocates buffers larger than 32 KiB. miniz_oxide shows the same jump. A compressor reused with `reset` keeps its buffers.
+- **Decompressing many tiny inputs.** In version 0.1.0, with a new decoder for each input, sirocco is faster up to 4 KiB. blood-deflate runs at 0.53 to 0.62 times its speed at 64 bytes, 0.73 to 0.79 at 256 bytes and 0.95 to 0.96 at 4 KiB. If you reuse one decoder with `reset`, it runs at 0.88 to 1.00 times sirocco's speed.
+- **Compressing inputs of about 1 KiB with a reused compressor.** At level 6, version 0.1.1 runs at 0.83 to 0.87 times sirocco's speed. With a new compressor for each input it is 1.04 to 1.10 times as fast.
 - **ZIP files at level 9.** It runs at 0.88 to 0.95 times sirocco's speed, with 1.7% smaller output.
 
 To repeat the measurements, run `python3 bench/bench.py`.
@@ -95,7 +94,7 @@ To compress many separate inputs, reuse a `Deflater` and an output `Vec<u8>`. Ea
 - **Streaming** is fuzzed by compressing in random steps and decompressing again.
 - **The test suite** covers one-byte buffers, input cut off at every point, damaged streams and wrong checksums.
 
-This version ran for three hours on each of the four fuzz targets, 15.8 million runs in total, without a failure.
+[EVIDENCE.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE.md#fuzzing) lists the fuzzing done for each version.
 
 To fuzz it yourself, install `cargo-fuzz` and run `cargo +nightly fuzz run decode`, `stream`, `bytes` or `shapes`.
 
