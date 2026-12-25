@@ -145,6 +145,8 @@ pub(crate) struct Scratch {
     pub(crate) learned: Option<u8>,
     /// Hash chains, levels 4 to 10.
     pub(crate) links: Vec<u16>,
+    /// The second hash chain of levels 4 to 6.
+    pub(crate) short_links: Vec<u16>,
     /// Tokens, histogram snapshots and the fast levels' hash tables.
     pub(crate) slab: Vec<u32>,
     /// The hash table of levels 1 and 2 where it lives apart from the slab.
@@ -163,6 +165,16 @@ impl Scratch {
     pub(crate) fn learned(&self, first: u8) -> u8 {
         self.learned.filter(|_| self.prefix > 0).unwrap_or(first)
     }
+}
+
+/// The first `need` entries of `buffer`, all zero.
+pub(crate) fn zeroed(buffer: &mut Vec<u16>, need: usize) -> &mut [u16] {
+    let reused = buffer.len() >= need;
+    let buffer = sized(buffer, need);
+    if reused {
+        buffer.fill(0);
+    }
+    buffer
 }
 
 /// The first `need` entries of `buffer`, replaced by a zeroed buffer if it is too short.
