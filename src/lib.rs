@@ -1,4 +1,5 @@
-//! Raw DEFLATE (RFC 1951) and zlib (RFC 1950) compression and decompression in safe Rust.
+//! Raw DEFLATE (RFC 1951), zlib (RFC 1950) and gzip (RFC 1952) compression and decompression in
+//! safe Rust.
 //!
 //! This started as a port of the [Blood](https://github.com/anomalyco/blood) standard library.
 //! Levels go from 0, which stores without compression, to 10, the smallest output. Start with 6.
@@ -19,7 +20,8 @@
 //! }
 //! ```
 //!
-//! For streaming, see [`Encoder`] and [`inflate::Inflater`]. Each call can use new buffers.
+//! For streaming, see [`Encoder`], [`inflate::Inflater`] and [`gzip::Decoder`]. Each call can use
+//! new buffers. To compress one input on several threads, see [`Deflater::deflate_part`].
 //!
 //! The lazy search follows libdeflate and the planner follows Zstandard. `THIRD-PARTY-NOTICES.md`
 //! holds all three licences.
@@ -32,6 +34,7 @@ extern crate std;
 
 mod common;
 mod fast;
+pub mod gzip;
 mod huff;
 pub mod inflate;
 mod lazy;
@@ -106,6 +109,69 @@ impl Deflater {
         out.extend_from_slice(&simd_adler32::adler32(&input).to_be_bytes());
     }
 
+    /// Appends `input` to `out` as a gzip file: a header without a name or time, the DEFLATE
+    /// stream, a CRC-32 checksum and the length.
+    pub fn gzip(&mut self, input: &[u8], level: u8, out: &mut Vec<u8>) {
+        out.extend_from_slice(&gzip::header(level));
+        self.deflate(input, level, out);
+        out.extend_from_slice(&gzip::trailer(crc32fast::hash(input), input.len() as u32));
+    }
+
+    /// Appends one part of a raw DEFLATE stream that is compressed in parts, such as on several
+    /// threads. The part is `input[start..]`. What comes before it in the whole input is
+    /// `input[..start]`, of which the last 32 KiB are used to find matches: give at least those, or
+    /// all there is, for the best ratio.
+    ///
+    /// Each part ends on a byte boundary, so the parts' outputs in order are the whole stream. Only
+    /// the final part can and must have `last` set. A part's output depends on nothing but the
+    /// arguments, so it does not matter which `Deflater` makes it or when.
+    ///
+    /// ```
+    /// use blood_deflate::{inflate::Inflater, Deflater};
+    ///
+    /// let data = b"to be, or not to be, that is the question".repeat(100);
+    /// let mut deflater = Deflater::new();
+    /// let (mut first, mut second) = (Vec::new(), Vec::new());
+    /// deflater.deflate_part(&data, 2000, 6, true, &mut second);
+    /// deflater.deflate_part(&data[..2000], 0, 6, false, &mut first);
+    ///
+    /// let mut back = vec![0; data.len()];
+    /// let whole = [first, second].concat();
+    /// assert_eq!(Inflater::new(false).decompress(&whole, &mut back), Ok(true));
+    /// assert_eq!(back, data);
+    /// ```
+    ///
+    /// # Panics
+    ///
+    /// If `start` is past the end of `input`.
+    pub fn deflate_part(
+        &mut self,
+        input: &[u8],
+        start: usize,
+        level: u8,
+        last: bool,
+        out: &mut Vec<u8>,
+    ) {
+        assert!(start <= input.len(), "the part starts past the input");
+        let input = &input[start.saturating_sub(common::WINDOW)..];
+        let start = start.min(common::WINDOW);
+        self.scratch.prefix = start;
+        self.scratch.learned = None;
+        let mut w = BitWriter {
+            more: !last,
+            ..Default::default()
+        };
+        if last || input.len() > start {
+            self.blocks(&mut w, input, level, out);
+        }
+        if last {
+            w.flush(out);
+        } else {
+            huff::emit_stored_multi(&mut w, out, &[], 0, 0, false);
+        }
+        self.scratch.prefix = 0;
+    }
+
     fn header(level: u8) -> [u8; 2] {
         // A 32 KiB window, then the level class with its check bits.
         let class = match level {
@@ -129,6 +195,13 @@ pub fn deflate(input: &[u8], level: u8) -> Vec<u8> {
 pub fn zlib(input: &[u8], level: u8) -> Vec<u8> {
     let mut out = Vec::new();
     Deflater::new().zlib(input, level, &mut out);
+    out
+}
+
+/// Compresses `input` to a gzip file. See [`Deflater::gzip`].
+pub fn gzip(input: &[u8], level: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    Deflater::new().gzip(input, level, &mut out);
     out
 }
 
