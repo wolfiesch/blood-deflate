@@ -247,6 +247,11 @@ impl Order {
 /// Add one to a bit-reversed code of width log2(`size`), wrapping to zero.
 #[inline(always)]
 pub(crate) fn following(code: usize, size: usize) -> usize {
+    if cfg!(target_arch = "aarch64") {
+        // One instruction reverses bits here, and the carry out drops off.
+        let one = (size / 2).reverse_bits();
+        return code.reverse_bits().wrapping_add(one).reverse_bits();
+    }
     let clear = code ^ (size - 1);
     if clear == 0 {
         return 0;
