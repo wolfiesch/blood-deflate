@@ -312,8 +312,7 @@ pub(super) fn codes(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
             continue;
         }
         let word = bits.word;
-        let length;
-        if total == SPLIT_TOTAL {
+        let length = if total == SPLIT_TOTAL {
             rarely();
             let entry = tables.lit.resolve(tables.lit.root::<true>(word), word);
             bits.consume(entry);
@@ -330,11 +329,11 @@ pub(super) fn codes(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
                 }
                 break Ok(State::EndBlock);
             }
-            length = Bits::value_in(word, entry);
+            Bits::value_in(word, entry)
         } else {
             bits.consume(total - SPLIT_TOTAL);
-            length = steps.step(word).value(word);
-        }
+            steps.step(word).value(word)
+        };
         // Of 64 bits, a length takes at most 20 and a distance 28. That leaves
         // enough for the next lookup.
         let mut entry = tables.dist.root::<true>(bits.word);
