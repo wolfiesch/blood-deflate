@@ -75,19 +75,18 @@ pub(crate) fn deflate(
     scratch: &mut Scratch,
 ) {
     let n = data.len();
-    let (mut links, size) = Links::new(n, scratch.blood, level == 9);
-    // Small entries rarely repay building a second chain. Keep level 9's narrow
-    // heads, but use level 8's single chain with a shorter search.
-    let (level, effort) = if level == 9 && !scratch.blood && n <= 65_536 {
+    // For small independent entries, search one link deeper than level 8
+    // instead of building a second chain. History can repay both chains.
+    let (level, effort) = if level == 9 && !scratch.blood && scratch.prefix == 0 && n <= 65_536 {
         let mut effort = Effort::new(8, false);
-        effort.depth = 2;
-        effort.cover = 8;
+        effort.depth += 1;
         (8, effort)
     } else {
         (level, Effort::new(level, scratch.blood))
     };
+    let (mut links, size) = Links::new(n, scratch.blood, level == 9);
     let adaptive = level == 9 && !scratch.blood;
-    let mut short_only = false;
+    let mut short_only = adaptive && n <= 16_384;
     // The short chain stays current. The long chain may lag until both are needed again.
     let mut long_next = links.next;
     let chains = if level < 9 { 1 } else { 2 };
