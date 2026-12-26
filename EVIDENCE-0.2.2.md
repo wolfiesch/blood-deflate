@@ -167,7 +167,7 @@ On the M1, times for compressing 256-byte pieces varied by a factor of 1.96 for 
 
 ## flate2's own benchmark
 
-We used `benches/backends.rs` unmodified from [flate2 at 5ee4f4c](https://github.com/rust-lang/flate2-rs/tree/5ee4f4c533cc22071f7e4284400adf6083c43dd3), with the [backend patch](bench/flate2.patch). Each number is the median of five runs on Silesia, reversing engine order each round. Output sizes are in parentheses, summed over all files or all small streams of that size.
+We used `benches/backends.rs` unmodified from [flate2 at 5ee4f4c](https://github.com/rust-lang/flate2-rs/tree/5ee4f4c533cc22071f7e4284400adf6083c43dd3), with the [backend patch](bench/flate2.patch). Each run takes the best of three attempts for whole files and the best of five for small streams. We report the median of five runs on Silesia, reversing engine order each round. Output sizes are in parentheses, summed over all files or all small streams of that size.
 
 On the M1, miniz_oxide's times with a fresh compressor varied by up to 7.37 times between runs for 64 to 4096 bytes. At 65536 bytes, ferroflate's times with a fresh compressor varied by 1.29 times. The tables keep fresh and reset measurements separate.
 

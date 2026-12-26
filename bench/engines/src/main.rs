@@ -7,7 +7,7 @@
 //! decode   each file whole, best of 3 calls, from a stream made by miniz_oxide
 //!          at level 6, so every engine decodes the same bytes
 //! encode   each file whole, one call per level
-//! pieces   up to 400 pieces per file, each its own stream and a fresh decoder
+//! pieces   sample every max(1, full pieces / 400)th piece, each with a fresh decoder
 //!          (`decode-pieces`) or encoder at level 6 (`encode-pieces`)
 
 use std::hash::{DefaultHasher, Hasher};

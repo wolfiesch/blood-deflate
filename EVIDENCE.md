@@ -14,7 +14,7 @@ This compares ferroflate with the engines flate2 offers today, and with fdeflate
 python3 bench/bench.py
 ```
 
-The script downloads 120 public files, checks their SHA-256, builds every engine, times them in rotating order and checks each output with zlib. Every number in "Real files and Silesia" comes from it.
+The script downloads 120 public files, checks their SHA-256, builds every engine and times them in rotating order. The [benchmark guide](bench/README.md) describes how each type of output is checked. Every number in "Real files and Silesia" comes from the script.
 
 The tables come from these runs:
 

@@ -35,7 +35,7 @@ You need Python 3.9, Rust 1.95, git, curl, a C compiler and CMake. The first run
 
 - Each process times one engine. The order of the engines rotates every round.
 - Every result is the median over the rounds. The tables give the geometric mean over the files and the total time, because one large file can dominate a total.
-- In the first round, Python's zlib decompresses everything the engines wrote and compares it with the original.
+- In the first round, Python checks that packages, deflated ZIP members and whole Silesia files round-trip. For PNGs it compares hashes of the decompressed filtered rows across engines. The Rust harness checks compressed Silesia pieces with miniz_oxide in every round.
 - `samples.tsv` holds every timing, `builds.jsonl` the exact crate versions and `environment.json` the machine and the hash of every source file.
 
 Close other programs first. On Linux, `BENCH_CPU=3 python3 bench.py` keeps the timed processes on one CPU. Results within about 2% of each other can change order with the next compiler version.
