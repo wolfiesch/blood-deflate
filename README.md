@@ -4,8 +4,8 @@ Fast DEFLATE, zlib and gzip compression and decompression in safe Rust.
 
 [![crates.io](https://img.shields.io/crates/v/blood-deflate.svg)](https://crates.io/crates/blood-deflate) [![docs.rs](https://img.shields.io/docsrs/blood-deflate)](https://docs.rs/blood-deflate) [![License: MIT AND BSD-3-Clause](https://img.shields.io/crates/l/blood-deflate.svg)](#license)
 
-- **Fast.** Decompresses 2.6 to 2.8 times as fast as miniz_oxide, flate2's default engine. Compresses 3.3 to 4.0 times as fast at level 6, and the output is 0.1% larger.
-- **Safe.** The library forbids `unsafe` code. Its two dependencies, `simd-adler32` and `crc32fast`, use some for the zlib and gzip checksums.
+- **Fast.** Decompresses 2.7 to 3.0 times as fast as miniz_oxide, flate2's default engine. Compresses 3.5 to 4.1 times as fast at level 6, and the output is 0.1% larger.
+- **Safe.** The library forbids `unsafe` code. Its one dependency, `simd-adler32`, uses some for the zlib checksum.
 - **Portable.** Builds with Rust 1.67 and without `std`. It needs no C compiler and no special CPU features.
 - **Streaming.** Input and output can come in pieces of any size.
 
@@ -13,7 +13,7 @@ This crate is new, and the API may still change.
 
 ## Speed
 
-![Bar chart of speed compared with miniz_oxide on 84 real files. On an AMD Ryzen 9 9950X3D and an Apple M1, blood-deflate is fastest at decompression and at levels 1 and 6. At level 9, sirocco is slightly faster on the M1.](https://raw.githubusercontent.com/wolfiesch/blood-deflate/main/charts/speed.svg)
+![Bar chart of speed compared with miniz_oxide on 84 real files. On an AMD Ryzen 9 9950X3D and an Apple M1, blood-deflate is fastest on average at decompression and at levels 1, 6 and 9. At level 9, it is 1.14 times as fast as sirocco on the Ryzen and 1.06 times on the M1.](https://raw.githubusercontent.com/wolfiesch/blood-deflate/main/charts/speed.svg)
 
 ![Compression speed against space saved at levels 1, 6 and 9 for blood-deflate, sirocco, zlib-rs and miniz_oxide on both machines.](https://raw.githubusercontent.com/wolfiesch/blood-deflate/main/charts/tradeoff.svg)
 
@@ -21,22 +21,26 @@ How many times as fast blood-deflate is as each Rust engine, all through [flate2
 
 | | | miniz_oxide (flate2's default) | zlib-rs | sirocco |
 |---|---|---|---|---|
-| AMD Ryzen 9 9950X3D | Decompress | 2.60x | 1.63x | 1.25x |
-|  | Compress, level 1 | 1.88x (10.5% smaller) | 1.22x (23.3% smaller) | 1.43x (0.8% smaller) |
-|  | Compress, level 6 | 3.96x (0.1% larger) | 1.83x (0.4% smaller) | 1.34x (0.3% smaller) |
-|  | Compress, level 9 | 4.59x (2.6% smaller) | 3.53x (2.0% smaller) | 1.07x (2.7% smaller) |
-| Apple M1 | Decompress | 2.83x | 1.76x | 1.17x |
-|  | Compress, level 1 | 1.72x (10.5% smaller) | 1.29x (23.3% smaller) | 1.37x (0.8% smaller) |
-|  | Compress, level 6 | 3.29x (0.1% larger) | 1.80x (0.4% smaller) | 1.20x (0.3% smaller) |
-|  | Compress, level 9 | 3.92x (2.6% smaller) | 3.12x (2.0% smaller) | 0.96x (2.7% smaller) |
+| AMD Ryzen 9 9950X3D | Decompress | 2.75x | 1.73x | 1.32x |
+|  | Compress, level 1 | 1.88x (10.5% smaller) | 1.21x (23.3% smaller) | 1.44x (0.8% smaller) |
+|  | Compress, level 6 | 4.07x (0.1% larger) | 1.90x (0.4% smaller) | 1.38x (0.3% smaller) |
+|  | Compress, level 9 | 4.89x (2.3% smaller) | 3.80x (1.7% smaller) | 1.14x (2.4% smaller) |
+| Apple M1 | Decompress | 2.97x | 1.87x | 1.22x |
+|  | Compress, level 1 | 1.73x (10.5% smaller) | 1.29x (23.3% smaller) | 1.37x (0.8% smaller) |
+|  | Compress, level 6 | 3.46x (0.1% larger) | 1.88x (0.4% smaller) | 1.26x (0.3% smaller) |
+|  | Compress, level 9 | 4.33x (2.3% smaller) | 3.46x (1.7% smaller) | 1.06x (2.4% smaller) |
 
-Each speed is a geometric mean over the files. The charts and the table show version 0.1.1.
+Each speed is a geometric mean over the files. The charts and the table show version 0.1.2.
 
-[EVIDENCE-0.1.1.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE-0.1.1.md) has every measurement, and a list of every case where blood-deflate is slower or writes more. The main ones:
+[EVIDENCE-0.1.2.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE-0.1.2.md) has every measurement, and a list of every case where blood-deflate is slower or writes more. The main ones:
 
-- **Decompressing inputs of about 4 KiB.** It runs at 0.96 to 1.00 times sirocco's speed.
-- **Compressing inputs of about 1 KiB with a reused compressor.** At level 6, it runs at 0.83 to 0.87 times sirocco's speed, and at 0.95 times for 256 bytes on the M1. With a new compressor for each 1 KiB input, it is 1.02 to 1.04 times as fast.
-- **ZIP and .crate files at level 9.** For ZIP files, it runs at 0.89 to 0.97 times sirocco's speed, with 1.7% smaller output. For .crate files on the M1, it runs at 0.93 times, with 3.6% smaller output.
+- **Decompressing inputs of about 4 KiB.** It runs at 0.98 to 1.00 times sirocco's speed.
+- **Compressing inputs of about 1 KiB with a reused compressor.** At level 6, it runs at 0.83 to 0.87 times sirocco's speed, and at 0.96 times for 256 bytes on the M1. With a new compressor for each 1 KiB input, it is 1.00 to 1.06 times as fast.
+- **ZIP files at level 9.** Many of them compress more slowly than with sirocco: 15 of 24 on the M1 and 11 of 24 on the Ryzen. On average, it runs at 0.99 times sirocco's speed on the M1 and 1.05 times on the Ryzen, but one Office file raises both numbers a lot, as it compresses about 4 times as fast. Without that file, the averages are 0.93 and 0.98. The output is 1.5% smaller.
+- **PNG images other than photos at level 9.** The 12 photos compress 1.50 times as fast as with sirocco on the M1, and 1.76 times on the Ryzen. The other 24 images average 0.96 and 0.98 times. Over all 84 real files, blood-deflate is faster on 48 on the M1 and on 57 on the Ryzen.
+- **256-byte inputs that barely compress.** On the M1, pieces of the Silesia file `sao` that are stored without compression take 4 to 9% longer to decompress than with version 0.1.1 in a test of the decoder alone, about 1 to 2 ns per piece. The full benchmark does not show it.
+- **Decompressing inputs of 256 bytes to 1 KiB on the Ryzen.** In the full benchmark, this takes 2.3% longer than with version 0.1.1. In a test of the decoder alone, averaged over ten placements of the code in memory, it takes 2.2% less time at 256 bytes and 0.9% less at 1 KiB.
+- **Compressing inputs of about 64 KiB with a new compressor for each, on the M1.** In some processes, this takes up to 1.5 times as long as with a reused compressor, because macOS spends extra time on the memory of each new compressor. Reusing one compressor avoided this in every run of our test. Version 0.1.1 has it too: of 20 starts, 14 were slow for `nci` and 18 for `mr`, against 12 and 17 with 0.1.2.
 
 To repeat the measurements, run `python3 bench/bench.py`.
 
