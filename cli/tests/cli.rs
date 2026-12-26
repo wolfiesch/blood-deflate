@@ -160,6 +160,15 @@ fn damaged_files_are_kept_and_leave_no_output() {
             assert!(!exists(&folder, "a") && read(&folder, "a.gz") == file);
         }
         assert_eq!(run(&folder, &["-t", "a.gz"]).status.code(), Some(1));
+
+        write(&folder, "a", b"previous output");
+        let output = run(&folder, &["-df", "a.gz"]);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(messages(&output).contains(message), "{}", messages(&output));
+        assert_eq!(read(&folder, "a"), b"previous output");
+        assert_eq!(read(&folder, "a.gz"), file);
+        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 2);
+        fs::remove_file(folder.path().join("a")).unwrap();
     }
     // What could be read is still of use at standard output.
     let start = pipe(&["-dc"], &good[..good.len() / 2], 1);
@@ -205,6 +214,27 @@ fn a_stored_name_cannot_leave_the_folder() {
         fs::remove_file(path).unwrap();
         assert_eq!(fs::read_dir(folder.path().join("in")).unwrap().count(), 0);
     }
+}
+
+#[test]
+fn refuses_to_overwrite_the_input_even_when_forced() {
+    let folder = tempdir().unwrap();
+    write(&folder, "a.gz", b"original");
+    assert!(run(&folder, &["-fN", "a.gz"]).status.success());
+    let compressed = read(&folder, "a.gz.gz");
+    fs::rename(folder.path().join("a.gz.gz"), folder.path().join("a.gz")).unwrap();
+    for flags in ["-dfN", "-dfNk"] {
+        let result = run(&folder, &[flags, "a.gz"]);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(messages(&result).contains("same file"));
+        assert_eq!(read(&folder, "a.gz"), compressed);
+    }
+    fs::hard_link(folder.path().join("a.gz"), folder.path().join("a")).unwrap();
+    let result = run(&folder, &["-df", "a.gz"]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(messages(&result).contains("same file"));
+    assert_eq!(read(&folder, "a.gz"), compressed);
+    assert_eq!(read(&folder, "a"), compressed);
 }
 
 #[test]

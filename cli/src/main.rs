@@ -10,12 +10,13 @@ use compress::Compressor;
 use decompress::Decompressor;
 use options::{Mode, Options};
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, File, Metadata, OpenOptions};
+use std::fs::{self, File, Metadata};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{exit, ExitCode};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tempfile::NamedTempFile;
 
 pub const PROGRAM: &str = "wolf-zip";
 
@@ -258,30 +259,48 @@ impl App {
         }
 
         let target_name = target.display().to_string();
-        if fs::symlink_metadata(&target).is_ok() {
-            if !self.options.force && !confirm(&target_name) {
-                self.warning(&target_name, "already exists -- not overwritten");
-                return Ok(());
+        let replace = match fs::symlink_metadata(&target) {
+            Ok(existing) => {
+                if !existing.is_file() {
+                    self.error(&target_name, "not a regular file -- unchanged");
+                    return Ok(());
+                }
+                // A restored header name may refer to the input, even with different spelling.
+                #[cfg(unix)]
+                let same = system::same_file(&metadata, &existing);
+                #[cfg(windows)]
+                let same = same_file::is_same_file(path, &target)?;
+                if same {
+                    self.error(name, "input and output are the same file -- unchanged");
+                    return Ok(());
+                }
+                if !self.options.force && !confirm(&target_name) {
+                    self.warning(&target_name, "already exists -- not overwritten");
+                    return Ok(());
+                }
+                true
             }
-            if let Err(error) = fs::remove_file(&target) {
-                self.error(&target_name, error);
-                return Ok(());
-            }
-        }
-        let output = match create(&target) {
-            Ok(output) => output,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
             Err(error) => {
                 self.error(&target_name, error);
                 return Ok(());
             }
         };
+        let temporary = match create(&target) {
+            Ok(file) => file,
+            Err(error) => {
+                self.error(&target_name, error);
+                return Ok(());
+            }
+        };
+        let output = temporary.as_file();
         let sizes = match source {
-            Some(source) => self.decompress(name, source, &output),
-            None => self.convert(name, &input, &output, Some(&metadata)),
+            Some(source) => self.decompress(name, source, output),
+            None => self.convert(name, &input, output, Some(&metadata)),
         };
         let finished = sizes.and_then(|sizes| {
             let finish = || {
-                system::copy_owner_and_mode(&metadata, &output)?;
+                system::copy_owner_and_mode(&metadata, output)?;
                 if let Some(modified) = modified {
                     // Not every file system can hold every time.
                     let _ = output.set_times(fs::FileTimes::new().set_modified(modified));
@@ -294,14 +313,24 @@ impl App {
             let result = finish();
             result.map_err(|error| self.error(&target_name, error)).ok()
         });
-        drop(output);
+        // Publish only a complete file. Never overwrite a target that appeared during conversion.
         let mut unfinished = UNFINISHED.lock().unwrap_or_else(|lock| lock.into_inner());
-        *unfinished = None;
         let Some(sizes) = finished else {
-            let _ = fs::remove_file(&target);
+            drop(temporary);
+            *unfinished = None;
             return Ok(());
         };
+        let saved = if replace {
+            temporary.persist(&target)
+        } else {
+            temporary.persist_noclobber(&target)
+        };
+        *unfinished = None;
         drop(unfinished);
+        if let Err(error) = saved {
+            self.error(&target_name, error.error);
+            return Ok(());
+        }
 
         if self.options.keep {
             self.report(name, sizes, &format!(" -- created {target_name}"));
@@ -469,14 +498,11 @@ fn confirm(name: &str) -> bool {
     answer.trim_start().starts_with(['y', 'Y'])
 }
 
-/// Creates a file that did not exist, which only this user can read until it is complete.
-fn create(path: &Path) -> io::Result<File> {
+/// Keep the temporary file beside its destination so the rename stays on one filesystem.
+fn create(target: &Path) -> io::Result<NamedTempFile> {
     let mut unfinished = UNFINISHED.lock().unwrap_or_else(|lock| lock.into_inner());
-    let mut new = OpenOptions::new();
-    new.write(true).create_new(true);
-    system::private(&mut new);
-    let file = new.open(path)?;
-    *unfinished = Some(path.to_path_buf());
+    let file = NamedTempFile::new_in(target.parent().unwrap_or(Path::new(".")))?;
+    *unfinished = Some(file.path().to_owned());
     Ok(file)
 }
 
@@ -491,7 +517,7 @@ mod system {
     use super::*;
     use std::os::fd::AsFd;
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    use std::os::unix::fs::{fchown, MetadataExt, OpenOptionsExt, PermissionsExt};
+    use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
 
     /// Standard input or output without the buffer that the standard library puts around it.
     pub fn standard(stream: impl AsFd) -> io::Result<File> {
@@ -502,8 +528,8 @@ mod system {
         metadata.nlink()
     }
 
-    pub fn private(options: &mut OpenOptions) {
-        options.mode(0o600);
+    pub fn same_file(input: &Metadata, output: &Metadata) -> bool {
+        input.dev() == output.dev() && input.ino() == output.ino()
     }
 
     pub fn copy_owner_and_mode(from: &Metadata, to: &File) -> io::Result<()> {
@@ -552,8 +578,6 @@ mod system {
     pub fn links(_: &Metadata) -> u64 {
         1
     }
-
-    pub fn private(_: &mut OpenOptions) {}
 
     pub fn copy_owner_and_mode(_: &Metadata, _: &File) -> io::Result<()> {
         Ok(())
