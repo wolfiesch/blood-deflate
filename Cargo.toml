@@ -1,21 +1,22 @@
 [package]
 name = "blood-deflate"
-version = "0.1.2"
-description = "Fast DEFLATE and zlib compression and decompression in safe Rust."
+version = "0.2.0"
+description = "Fast DEFLATE, zlib and gzip compression and decompression in safe Rust."
 edition = "2021"
 rust-version = "1.67"
 license = "MIT AND BSD-3-Clause"
 repository = "https://github.com/wolfiesch/blood-deflate"
-keywords = ["deflate", "zlib", "compression", "encoder", "safe"]
+keywords = ["deflate", "zlib", "gzip", "compression", "safe"]
 categories = ["compression"]
 include = ["/src", "/tests", "/LICENSE", "/THIRD-PARTY-NOTICES.md", "/README.md"]
 
 [features]
 default = ["std"]
-# Picks the fastest checksum at run time and implements `std::error::Error`.
-std = ["simd-adler32/std"]
+# Picks the fastest checksums at run time and implements `std::error::Error`.
+std = ["crc32fast/std", "simd-adler32/std"]
 
 [dependencies]
+crc32fast = { version = "1.5", default-features = false }
 simd-adler32 = { version = "0.3", default-features = false }
 
 [dev-dependencies]

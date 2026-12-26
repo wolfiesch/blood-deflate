@@ -1,11 +1,11 @@
 # blood-deflate
 
-Fast DEFLATE and zlib compression and decompression in safe Rust.
+Fast DEFLATE, zlib and gzip compression and decompression in safe Rust.
 
 [![crates.io](https://img.shields.io/crates/v/blood-deflate.svg)](https://crates.io/crates/blood-deflate) [![docs.rs](https://img.shields.io/docsrs/blood-deflate)](https://docs.rs/blood-deflate) [![License: MIT AND BSD-3-Clause](https://img.shields.io/crates/l/blood-deflate.svg)](#license)
 
 - **Fast.** Decompresses 2.7 to 3.0 times as fast as miniz_oxide, flate2's default engine. Compresses 3.5 to 4.1 times as fast at level 6, and the output is 0.1% larger.
-- **Safe.** The library forbids `unsafe` code. Its one dependency, `simd-adler32`, uses some for the zlib checksum.
+- **Safe.** The library forbids `unsafe` code. Its two dependencies, `simd-adler32` and `crc32fast`, use some for the zlib and gzip checksums.
 - **Portable.** Builds with Rust 1.67 and without `std`. It needs no C compiler and no special CPU features.
 - **Streaming.** Input and output can come in pieces of any size.
 
@@ -48,7 +48,7 @@ To repeat the measurements, run `python3 bench/bench.py`.
 
 ```toml
 [dependencies]
-blood-deflate = "0.1"
+blood-deflate = "0.2"
 ```
 
 ```rust
@@ -63,7 +63,21 @@ assert!(decoder.decompress(&compressed, &mut decoded).unwrap());
 assert_eq!(decoded, original);
 ```
 
-For raw DEFLATE, as used inside ZIP and gzip files, call `deflate` and `Inflater::new(false)`. The zlib format is the one inside PNG and PDF files. This crate does not read or write gzip headers.
+The zlib format is the one inside PNG and PDF files. For raw DEFLATE, as used inside ZIP files, call `deflate` and `Inflater::new(false)`. For `.gz` files, call `gzip` and `gzip::Decoder`:
+
+```rust
+use blood_deflate::{gzip, gzip::Decoder};
+
+let original = b"the quick brown fox ".repeat(100);
+let file = gzip(&original, 6);
+
+let mut decoder = Decoder::new();
+let mut decoded = vec![0; original.len()];
+assert!(decoder.decompress(&file, &mut decoded).unwrap());
+assert_eq!(decoded, original);
+```
+
+A gzip file can hold several streams, one after another. The decoder stops after each one: call `reset` and go on with the rest of the input.
 
 To compress many separate inputs, reuse a `Deflater` and an output `Vec<u8>`. Each call appends a complete stream, so clear the `Vec` in between if you want one stream at a time.
 
@@ -80,9 +94,15 @@ To compress many separate inputs, reuse a `Deflater` and an output `Vec<u8>`. Ea
 
 ### Streaming
 
-**Compress** with `Encoder::new(zlib, level)`. Each call to `compress` takes new input and output slices. Advance them by `Progress::consumed` and `Progress::written`, and pass `Flush::Finish` at the end until `done` is true. `Flush::Sync` lets a reader decode everything so far. `Flush::Full` also lets it start reading from that point.
+**Compress** with `Encoder::new(zlib, level)` or `Encoder::gzip(level)`. Each call to `compress` takes new input and output slices. Advance them by `Progress::consumed` and `Progress::written`, and pass `Flush::Finish` at the end until `done` is true. `Flush::Sync` lets a reader decode everything so far. `Flush::Full` also lets it start reading from that point.
 
-**Decompress** with `inflate::Inflater::new(zlib)`. After each call to `decompress`, advance the slices by the changes in `total_in()` and `total_out()`. The stream is complete only when the call returns `Ok(true)`. With a small output slice, a call may read up to 64 KiB of output ahead, so check `can_read_without_input()` before you wait for more input.
+**Decompress** with `inflate::Inflater::new(zlib)` or `gzip::Decoder::new()`. After each call to `decompress`, advance the slices by the changes in `total_in()` and `total_out()`. The stream is complete only when the call returns `Ok(true)`. With a small output slice, a call may read up to 64 KiB of output ahead, so check `can_read_without_input()` before you wait for more input.
+
+### Several threads
+
+To compress files from the command line on every core, use [wolf-zip](https://github.com/wolfiesch/blood-deflate/tree/main/cli), which takes gzip's options.
+
+`Deflater::deflate_part` compresses one part of an input, with what comes before it as history. Compress the parts on any threads in any order, and join the outputs in order to get one DEFLATE stream.
 
 ### Limits
 
@@ -96,11 +116,12 @@ To compress many separate inputs, reuse a `Deflater` and an output `Vec<u8>`. Ea
 - **Decompression** is fuzzed against C zlib. Both must return the same bytes and agree on whether the input is valid, whether it arrives whole or in pieces.
 - **Compression** is fuzzed at every level. libdeflate and miniz_oxide must both unpack the result to the original data.
 - **Streaming** is fuzzed by compressing in random steps and decompressing again.
+- **gzip** files with random headers, parts and damage are fuzzed against C zlib in the same way.
 - **The test suite** covers one-byte buffers, input cut off at every point, damaged streams and wrong checksums.
 
 [EVIDENCE.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE.md#fuzzing) lists the fuzzing done for each version.
 
-To fuzz it yourself, install `cargo-fuzz` and run `cargo +nightly fuzz run decode`, `reuse`, `stream`, `bytes` or `shapes`.
+To fuzz it yourself, install `cargo-fuzz` and run `cargo +nightly fuzz run decode`, `reuse`, `gzip`, `stream`, `bytes` or `shapes`.
 
 ## Where it comes from
 

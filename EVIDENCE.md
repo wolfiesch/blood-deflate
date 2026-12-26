@@ -1,6 +1,6 @@
 # blood-deflate as a flate2 backend: measurements
 
-Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) and [EVIDENCE-0.1.2.md](EVIDENCE-0.1.2.md) have the same tables for versions 0.1.1 and 0.1.2. [Changes in 0.1.1](#changes-in-011) and [Changes in 0.1.2](#changes-in-012) sum up what is different.
+Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) and [EVIDENCE-0.1.2.md](EVIDENCE-0.1.2.md) have the same tables for versions 0.1.1 and 0.1.2. [Changes in 0.1.1](#changes-in-011), [Changes in 0.1.2](#changes-in-012) and [Changes in 0.2.0](#changes-in-020) sum up what is different.
 
 This compares blood-deflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
 
@@ -368,6 +368,27 @@ This is the decompression time of 0.1.2 divided by that of 0.1.1, so below 1.00 
 - **Not fixed: inputs of about 64 KiB with a new compressor for each, on the M1.** At level 6, compressing them takes up to 1.5 times as long in some processes as with a reused compressor, because macOS spends extra time on the memory of each new compressor. Reusing one compressor avoided this in every run of our test. Version 0.1.1 has it too: of 20 starts, 14 were slow for `nci` and 18 for `mr`, against 12 and 17 with 0.1.2. A start counts as slow if it takes more than 1.15 times as long as with the reused compressor.
 - **Small pieces.** In streams that alternate 64 KiB of fixed blocks with 16 KiB of dynamic ones, fed in pieces of 512 to 4096 bytes, `dickens` takes 13 to 14% less time on the Ryzen, and `ooffice` 1 to 3% less. Over all the block mixes measured, pieces of 512 to 16384 bytes take 4.2% less time on average, and none of them takes longer than before.
 
+## Changes in 0.2.0
+
+Version 0.2.0 reads and writes gzip. The code that searches for matches and the DEFLATE decoder are those of 0.1.2.
+
+- **Write gzip** with `gzip`, `Deflater::gzip` or `Encoder::gzip`. The header has no name or time, so the same input and level always give the same file.
+- **Read gzip** with `gzip::Decoder`, in pieces of any size. It checks the header, the checksum and the length. It reads one member at a time, so call `reset` before the next one in a file with several.
+- **Compress on several threads** with `Deflater::deflate_part`, which compresses one part of an input and can refer to the data before it. [wolf-zip](cli/README.md), a gzip program, is built on it and writes the same file with any number of threads.
+- **One more dependency:** `crc32fast`, for the gzip checksum.
+
+### File sizes at the default level
+
+For each of the 120 files in [bench/files.json](bench/files.json), we ran `wolf-zip -6 -c -p8` and `pigz -6 -c -p8` (pigz 2.8), reading from standard input and keeping each program's default block size. We checked that both outputs decompressed to the original bytes.
+
+| Input | Files | wolf-zip bytes | pigz bytes | Smaller with wolf-zip |
+|---|---:|---:|---:|---:|
+| Silesia | 12 | 66,859,171 | 68,237,777 | 10 |
+| Packages | 48 | 10,839,739 | 10,971,950 | 37 |
+| PNG | 36 | 11,087,656 | 11,118,118 | 32 |
+| ZIP | 24 | 8,324,378 | 8,350,659 | 15 |
+| Total | 120 | 97,110,944 | 98,678,504 | 94 |
+
 ## Safety
 
 | Engine | `unsafe` blocks | `unsafe` functions |
@@ -383,7 +404,7 @@ blood-deflate builds with Rust 1.67, the same minimum as flate2.
 
 ### Fuzzing
 
-`decode` compares results with C zlib, for whole inputs and for inputs in pieces. Its starting inputs include 130 streams from real files. `stream` compresses in random steps and decompresses again. `bytes` and `shapes` compress arbitrary and structured data, and both libdeflate and miniz_oxide must unpack the result. `reuse`, new in 0.1.1, decodes three streams through one decoder, some with a small zlib window, and each must decode as it would in a new decoder. A failure is a crash, a hang, running out of memory or a wrong result.
+`decode` compares results with C zlib, for whole inputs and for inputs in pieces. Its starting inputs include 130 streams from real files. `stream` compresses in random steps and decompresses again. `bytes` and `shapes` compress arbitrary and structured data, and both libdeflate and miniz_oxide must unpack the result. `reuse`, new in 0.1.1, decodes three streams through one decoder, some with a small zlib window, and each must decode as it would in a new decoder. `gzip`, new in 0.2.0, builds gzip files with random headers and parts, damages some of them, and decodes them whole and in pieces. Both must give the same data and the same verdict as C zlib. A failure is a crash, a hang, running out of memory or a wrong result.
 
 Version 0.1.0:
 
@@ -419,3 +440,9 @@ Version 0.1.2, on x86-64, counted the same way. The commit is the one the fuzzin
 | shapes, level 9 only | 806b671 | 3.5 | 753,205 | 0 |
 
 The library code in 7231530 is that of the release. 806b671 has the same compressor, but an earlier version of the decompressor. On ARM, `decode`, `reuse` and `stream` also ran for 35 minutes each on an Apple M1, built from 7231530. Every target ran for 35 minutes on an Apple M4, built from 5af6622, which has the same compressor and a slightly earlier decompressor. None of these runs failed.
+
+Version 0.2.0, commit `1c1017b` on x86-64. The total counts 32 parallel fuzzing processes running for 15 minutes each:
+
+| Target | Hours | Inputs | Failures |
+|---|---|---|---|
+| gzip | 8.0 | 10,286,605 | 0 |

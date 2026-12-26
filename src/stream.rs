@@ -1,6 +1,7 @@
 use alloc::vec::Vec;
 
-use crate::{common::BitWriter, huff, Deflater};
+use crate::{common::BitWriter, gzip, huff, Deflater};
+use crc32fast::Hasher;
 use simd_adler32::Adler32;
 
 /// Most new input to buffer.
@@ -19,7 +20,7 @@ pub enum Flush {
     Sync,
     /// Like Sync, and allow a fresh raw decoder to start at the following byte.
     Full,
-    /// End the stream and write the zlib checksum when applicable.
+    /// End the stream and write the zlib or gzip trailer when applicable.
     Finish,
 }
 
@@ -35,6 +36,14 @@ pub struct Progress {
     pub done: bool,
 }
 
+/// What goes around the DEFLATE stream, with the state of its trailer.
+enum Wrapper {
+    None,
+    Zlib(Adler32),
+    /// The checksum, and the length modulo 2^32.
+    Gzip(Hasher, u32),
+}
+
 /// A streaming encoder. It buffers up to 512 KiB of new input, and encodes longer
 /// slices in place, up to 2 MiB at a time. Each chunk and non-final flush retains
 /// the most recent 32 KiB for matches, except for [`Flush::Full`]. Chunk sizes, and
@@ -43,11 +52,10 @@ pub struct Progress {
 /// on the entire slice, so pending output in that case can scale with the input.
 pub struct Encoder {
     deflater: Deflater,
-    zlib: bool,
+    wrapper: Wrapper,
     level: u8,
     started: bool,
     last: Flush,
-    adler: Adler32,
     bits: BitWriter,
     staged: Vec<u8>,
     pending: Vec<u8>,
@@ -57,13 +65,27 @@ pub struct Encoder {
 impl Encoder {
     /// Select raw DEFLATE (`false`) or zlib (`true`) and a level from 0 to 10.
     pub fn new(zlib: bool, level: u8) -> Self {
+        Self::wrapped(
+            match zlib {
+                true => Wrapper::Zlib(Adler32::new()),
+                false => Wrapper::None,
+            },
+            level,
+        )
+    }
+
+    /// Select gzip, with a header without a name or time, and a level from 0 to 10.
+    pub fn gzip(level: u8) -> Self {
+        Self::wrapped(Wrapper::Gzip(Hasher::new(), 0), level)
+    }
+
+    fn wrapped(wrapper: Wrapper, level: u8) -> Self {
         Self {
             deflater: Deflater::new(),
-            zlib,
+            wrapper,
             level: level.min(10),
             started: false,
             last: Flush::None,
-            adler: Adler32::new(),
             bits: BitWriter::default(),
             staged: Vec::new(),
             pending: Vec::new(),
@@ -75,7 +97,14 @@ impl Encoder {
     pub fn reset(&mut self) {
         self.started = false;
         self.last = Flush::None;
-        self.adler.reset();
+        match &mut self.wrapper {
+            Wrapper::None => {}
+            Wrapper::Zlib(adler) => adler.reset(),
+            Wrapper::Gzip(crc, len) => {
+                crc.reset();
+                *len = 0;
+            }
+        }
         self.bits = BitWriter::default();
         self.staged.clear();
         self.deflater.scratch.prefix = 0;
@@ -122,9 +151,12 @@ impl Encoder {
             }
             let direct_finish = !self.started && flush == Flush::Finish;
             if !self.started {
-                if self.zlib {
-                    self.pending
-                        .extend_from_slice(&Deflater::header(self.level));
+                match self.wrapper {
+                    Wrapper::None => {}
+                    Wrapper::Zlib(_) => self
+                        .pending
+                        .extend_from_slice(&Deflater::header(self.level)),
+                    Wrapper::Gzip(..) => self.pending.extend_from_slice(&gzip::header(self.level)),
                 }
                 self.started = true;
             }
@@ -185,8 +217,13 @@ impl Encoder {
         let out = &mut self.pending;
         w.more = self.last != Flush::Finish;
         let start = self.deflater.scratch.prefix;
-        if self.zlib {
-            self.adler.write(&bytes[start..]);
+        match &mut self.wrapper {
+            Wrapper::None => {}
+            Wrapper::Zlib(adler) => adler.write(&bytes[start..]),
+            Wrapper::Gzip(crc, len) => {
+                crc.update(&bytes[start..]);
+                *len = len.wrapping_add((bytes.len() - start) as u32);
+            }
         }
         if bytes.len() > start || !w.more {
             self.deflater.blocks(w, bytes, self.level, out);
@@ -198,8 +235,12 @@ impl Encoder {
             Flush::Sync | Flush::Full => huff::emit_stored_multi(w, out, &[], 0, 0, false),
             Flush::Finish => {
                 w.flush(out);
-                if self.zlib {
-                    out.extend_from_slice(&self.adler.finish().to_be_bytes());
+                match &self.wrapper {
+                    Wrapper::None => {}
+                    Wrapper::Zlib(adler) => out.extend_from_slice(&adler.finish().to_be_bytes()),
+                    Wrapper::Gzip(crc, len) => {
+                        out.extend_from_slice(&gzip::trailer(crc.clone().finalize(), *len));
+                    }
                 }
             }
         }
