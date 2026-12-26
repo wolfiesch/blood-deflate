@@ -8,6 +8,7 @@ repository = "https://github.com/wolfiesch/blood-deflate"
 readme = "README.md"
 keywords = ["gzip", "compression", "parallel", "cli"]
 categories = ["command-line-utilities", "compression"]
+include = ["/src", "/tests", "/LICENSE", "/THIRD-PARTY-NOTICES.md", "/README.md"]
 
 [dependencies]
 blood-deflate = { version = "0.1.1", path = ".." }

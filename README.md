@@ -96,6 +96,8 @@ To compress many separate inputs, reuse a `Deflater` and an output `Vec<u8>`. Ea
 
 ### Several threads
 
+To compress files from the command line on every core, use [wolf-zip](https://github.com/wolfiesch/blood-deflate/tree/main/cli), which takes gzip's options.
+
 `Deflater::deflate_part` compresses one part of an input, with what comes before it as history. Compress the parts on any threads in any order, and join the outputs in order to get one DEFLATE stream.
 
 ### Limits
