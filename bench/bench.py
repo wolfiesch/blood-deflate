@@ -12,7 +12,7 @@ the rows of each process as it finishes, and summary.md is written at the end.
 apps      PNG, ZIP and .crate files through the png, zip and tar crates, each on
           flate2 with one engine
 engines   whole buffers and small pieces through flate2's Compress and Decompress.
-          Also fdeflate and libdeflate, which flate2 cannot use, called directly
+          Also the engines that flate2 cannot use, called directly
 
 Every process times one engine. The order of the engines rotates each round. On
 Linux, BENCH_CPU=N pins the timed processes to that CPU.
@@ -39,13 +39,16 @@ ROOT = Path(__file__).resolve().parent
 CORPUS = ROOT / "corpus"
 FLATE2_COMMIT = "5ee4f4c533cc22071f7e4284400adf6083c43dd3"  # rust-lang/flate2-rs, with flate2.patch on top
 FLATE2 = ["miniz", "zlib-rs", "sirocco", "ferroflate", "zlib-ng"]
+DIRECT = ["deflate-turbo", "zune-inflate", "zenflate", "zflate", "giong-flate", "fdeflate", "libdeflate"]
 SUITES = {
     "apps": (FLATE2, "engine-compare", "."),
-    "engines": (FLATE2 + ["fdeflate", "libdeflate"], "engines", "silesia"),
+    "engines": (FLATE2 + DIRECT, "engines", "silesia"),
 }
 NAMES = {
     "miniz": "miniz_oxide", "ferroflate": "ferroflate", "zlib-rs": "zlib-rs", "sirocco": "sirocco",
     "zlib-ng": "zlib-ng (C)", "fdeflate": "fdeflate", "libdeflate": "libdeflate (C)",
+    "deflate-turbo": "deflate-turbo", "zune-inflate": "zune-inflate", "zenflate": "zenflate",
+    "zflate": "zflate", "giong-flate": "giong-flate",
 }
 CASES = {
     "unpack": "Unpack .crate files", "stream": "Unpack .crate files, 8 KiB reads", "unzip": "Unzip wheels, Office files",
