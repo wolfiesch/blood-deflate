@@ -6,7 +6,7 @@ index abf614f..01d8adb 100644
  exclude = [".*"]
  
  [dependencies]
-+blood-deflate = { path = "../..", optional = true, default-features = false }
++ferroflate = { path = "../..", optional = true, default-features = false }
  libz-sys = { version = "1.1.20", optional = true, default-features = false }
  libz-ng-sys = { version = "1.1.16", optional = true }
  zlib-rs = { version = "0.6.7", optional = true, default-features = false, features = ["rust-allocator"] }
@@ -19,13 +19,13 @@ index abf614f..01d8adb 100644
  
  ## Allows runtime feature detection on supported CPU architectures.
 -runtime_detection = ["zlib-rs?/std", "sirocco?/std", "crc32fast?/std"]
-+runtime_detection = ["zlib-rs?/std", "sirocco?/std", "blood-deflate?/std", "crc32fast?/std"]
++runtime_detection = ["zlib-rs?/std", "sirocco?/std", "ferroflate?/std", "crc32fast?/std"]
  
  #! ### User-Facing Backend Features
  #! Choose one of these features to select the compression backend.
  #! Only one backend should be enabled at a time, or else one will see an unstable order which is currently
 -#! `zlib-ng`, `zlib-rs`, `miniz_oxide`, `sirocco` and which may change at any time.
-+#! `zlib-ng`, other C zlib backends, `zlib-rs`, `miniz_oxide`, `sirocco`, `blood-deflate` and which may change at any time.
++#! `zlib-ng`, other C zlib backends, `zlib-rs`, `miniz_oxide`, `sirocco`, `ferroflate` and which may change at any time.
  
  ## Use the pure Rust `miniz_oxide` backend (default).
  ## This implementation uses only safe Rust code and doesn't require a C compiler.
@@ -33,25 +33,25 @@ index abf614f..01d8adb 100644
  ## It does not require a C compiler but uses `unsafe` Rust for optimization.
  zlib-rs = ["any_zlib", "dep:zlib-rs"] # zlib-rs uses its own crc32 implementation.
  
-+## Use the safe Rust `blood-deflate` backend.
++## Use the safe Rust `ferroflate` backend.
 +## Only takes effect when no other backend is enabled, so turn off the default features.
-+blood-deflate = ["any_impl", "dep:blood-deflate", "dep:crc32fast"]
++ferroflate = ["any_impl", "dep:ferroflate", "dep:crc32fast"]
 +
  ## Use the pure Rust `miniz_oxide` backend.
  miniz_oxide = ["any_impl", "dep:miniz_oxide", "dep:crc32fast"]
  
-diff --git a/src/ffi/blood.rs b/src/ffi/blood.rs
+diff --git a/src/ffi/ferroflate.rs b/src/ffi/ferroflate.rs
 new file mode 100644
 index 0000000..86b3b46
 --- /dev/null
-+++ b/src/ffi/blood.rs
++++ b/src/ffi/ferroflate.rs
 @@ -0,0 +1,171 @@
-+//! Adapt the `blood-deflate` streaming codecs to flate2's slice API.
++//! Adapt the `ferroflate` streaming codecs to flate2's slice API.
 +
 +use super::*;
 +use crate::mem;
-+use blood_deflate::inflate::{Error, Inflater};
-+use blood_deflate::{Encoder, Flush};
++use ::ferroflate::inflate::{Error, Inflater};
++use ::ferroflate::{Encoder, Flush};
 +use core::fmt;
 +
 +pub const MZ_NO_FLUSH: isize = 0;
@@ -225,22 +225,22 @@ index be8e331..93b86dd 100644
  ))]
  pub use self::sirocco::*;
  
-+// Use blood-deflate only when it is the only backend selected.
++// Use ferroflate only when it is the only backend selected.
 +#[cfg(all(
 +    not(any(feature = "any_zlib", feature = "miniz_oxide", feature = "sirocco")),
-+    feature = "blood-deflate"
++    feature = "ferroflate"
 +))]
-+mod blood;
++mod ferroflate;
 +#[cfg(all(
 +    not(any(feature = "any_zlib", feature = "miniz_oxide", feature = "sirocco")),
-+    feature = "blood-deflate"
++    feature = "ferroflate"
 +))]
-+pub use self::blood::*;
++pub use self::ferroflate::*;
 +
  // If no backend is enabled, fail fast with a clear error message.
  #[cfg(not(feature = "any_impl"))]
 -compile_error!("No compression backend selected; enable one of `zlib`, `zlib-ng`, `zlib-rs`, `sirocco`, or the default `rust_backend` feature.");
-+compile_error!("No compression backend selected; enable one of `zlib`, `zlib-ng`, `zlib-rs`, `sirocco`, `blood-deflate`, or the default `rust_backend` feature.");
++compile_error!("No compression backend selected; enable one of `zlib`, `zlib-ng`, `zlib-rs`, `sirocco`, `ferroflate`, or the default `rust_backend` feature.");
  
  impl core::fmt::Debug for ErrorMessage {
      fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
@@ -252,7 +252,7 @@ index e51e7e3..19f741b 100644
  //! * `sirocco` - this implementation uses the `sirocco` crate, a pure Rust DEFLATE
  //!   implementation in the style of libdeflate.
  //!
-+//! * `blood-deflate` - this implementation uses the `blood-deflate` crate, a DEFLATE
++//! * `ferroflate` - this implementation uses the `ferroflate` crate, a DEFLATE
 +//!   implementation in safe Rust.
 +//!
  //! Several backends implemented in C are also available.
@@ -266,7 +266,7 @@ index e51e7e3..19f741b 100644
  //! * zlib-rs
  //! * miniz_oxide
  //! * sirocco
-+//! * blood-deflate
++//! * ferroflate
  //!
  //! # Organization
  //!
@@ -280,7 +280,7 @@ index e6f3807..fc63f07 100644
          not(feature = "any_zlib"),
 -        any(feature = "miniz_oxide", feature = "sirocco")
 +        any(
-+            feature = "blood-deflate",
++            feature = "ferroflate",
 +            feature = "miniz_oxide",
 +            feature = "sirocco"
 +        )

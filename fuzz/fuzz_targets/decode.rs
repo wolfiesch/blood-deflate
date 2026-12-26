@@ -1,6 +1,6 @@
 #![no_main]
 //! Decode arbitrary bytes at once and in pieces. Both must reach the same bytes and verdict as zlib.
-use blood_deflate::inflate::{Error, Inflater};
+use ferroflate::inflate::{Error, Inflater};
 use flate2::{Decompress, FlushDecompress, Status};
 use libfuzzer_sys::fuzz_target;
 

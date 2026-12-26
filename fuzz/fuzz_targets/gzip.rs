@@ -1,8 +1,8 @@
 #![no_main]
 //! Build a gzip file with random header fields and body parts, damage it at times, and decode it whole
 //! and in pieces. Both must reach the same bytes and verdict as zlib.
-use blood_deflate::{gzip::Decoder, inflate::Error, Deflater};
-use blood_deflate_fuzz::expand;
+use ferroflate::{gzip::Decoder, inflate::Error, Deflater};
+use ferroflate_fuzz::expand;
 use flate2::{Crc, Decompress, FlushDecompress, Status};
 use libfuzzer_sys::fuzz_target;
 

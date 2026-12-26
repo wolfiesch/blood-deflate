@@ -1,4 +1,6 @@
-# blood-deflate 0.1.1: measurements
+# ferroflate 0.1.1: measurements
+
+This version was published as `blood-deflate`.
 
 The same measurements as for 0.1.0 in [EVIDENCE.md](EVIDENCE.md), repeated with version 0.1.1. That page explains the method and lists the fuzzing.
 
@@ -13,7 +15,7 @@ The ZIP rows ("Unzip wheels and Office files" and "Make ZIP files") use version 
 
 ## Real files and Silesia
 
-Each cell is the speed of blood-deflate relative to that engine, as geometric mean over the files / total time. Above 1.00, blood-deflate is faster. For compression, the percentage is the size of its output against that engine's; minus means smaller.
+Each cell is the speed of ferroflate relative to that engine, as geometric mean over the files / total time. Above 1.00, ferroflate is faster. For compression, the percentage is the size of its output against that engine's; minus means smaller.
 
 Each piece gets a new compressor or decompressor.
 
@@ -21,7 +23,7 @@ Each piece gets a new compressor or decompressor.
 
 **Real files, decompression**
 
-| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+| Task | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
 |---|---|---|---|---|---|
 | Unpack .crate files | 2635 | 3.25 / 2.53 | 1.84 / 1.53 | 1.41 / 1.25 | 1.88 / 1.54 |
 | Unpack .crate files, 8 KiB reads | 3064 | 3.45 / 2.76 | 2.55 / 2.00 | 1.43 / 1.28 | 2.73 / 2.24 |
@@ -30,7 +32,7 @@ Each piece gets a new compressor or decompressor.
 
 **Real files, compression**
 
-| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+| Task | Level | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
 |---|---|---|---|---|---|---|
 | Make .crate files | 1 | 1015 | 2.19 / 2.12, -15.1% | 1.23 / 1.21, -19.8% | 1.52 / 1.50, +0.3% | 1.35 / 1.38, -19.8% |
 | Make .crate files | 6 | 401 | 4.27 / 4.68, +0.3% | 2.04 / 2.04, -0.8% | 1.45 / 1.37, -0.4% | 2.06 / 2.06, -0.8% |
@@ -44,7 +46,7 @@ Each piece gets a new compressor or decompressor.
 
 **Silesia, whole and in pieces, decompression**
 
-| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+| Task | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
 |---|---|---|---|---|---|---|---|
 | Decompress Silesia | 2398 | 3.09 / 3.05 | 1.82 / 1.80 | 1.53 / 1.51 | 1.89 / 1.87 | 2.07 / 2.03 | 1.39 / 1.43 |
 | Decompress pieces of 256 bytes | 252 | 3.24 / 2.77 | 2.13 / 1.96 | 1.19 / 1.08 | 1.72 / 1.74 | 2.36 / 2.27 | 1.17 / 1.08 |
@@ -54,7 +56,7 @@ Each piece gets a new compressor or decompressor.
 
 **Silesia, whole and in pieces, compression**
 
-| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+| Task | Level | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
 |---|---|---|---|---|---|---|---|---|
 | Compress Silesia | 1 | 680 | 2.22 / 2.24, -13.7% | 1.53 / 1.51, -19.7% | 1.46 / 1.46, -1.9% | 1.57 / 1.55, -19.7% | 0.41 / 0.42, -71.6% | 1.85 / 1.82, +2.9% |
 | Compress Silesia | 6 | 295 | 6.05 / 6.15, +0.7% | 2.43 / 2.40, -0.5% | 1.63 / 1.60, -0.4% | 2.36 / 2.34, -0.5% |  | 1.59 / 1.56, +1.6% |
@@ -68,7 +70,7 @@ Each piece gets a new compressor or decompressor.
 
 **Real files, decompression**
 
-| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+| Task | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
 |---|---|---|---|---|---|
 | Unpack .crate files | 2186 | 3.88 / 3.58 | 2.07 / 1.89 | 1.29 / 1.22 | 2.39 / 2.15 |
 | Unpack .crate files, 8 KiB reads | 2139 | 3.92 / 3.51 | 2.63 / 2.44 | 1.30 / 1.22 | 2.99 / 2.70 |
@@ -77,7 +79,7 @@ Each piece gets a new compressor or decompressor.
 
 **Real files, compression**
 
-| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+| Task | Level | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
 |---|---|---|---|---|---|---|
 | Make .crate files | 1 | 651 | 1.91 / 1.87, -15.1% | 1.29 / 1.33, -19.8% | 1.37 / 1.36, +0.3% | 1.37 / 1.41, -19.8% |
 | Make .crate files | 6 | 279 | 3.48 / 3.80, +0.3% | 1.95 / 1.96, -0.8% | 1.25 / 1.22, -0.4% | 1.69 / 1.72, -0.8% |
@@ -91,7 +93,7 @@ Each piece gets a new compressor or decompressor.
 
 **Silesia, whole and in pieces, decompression**
 
-| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+| Task | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
 |---|---|---|---|---|---|---|---|
 | Decompress Silesia | 1520 | 3.37 / 3.29 | 2.03 / 1.98 | 1.35 / 1.33 | 2.80 / 2.71 | 1.81 / 1.77 | 1.15 / 1.16 |
 | Decompress pieces of 256 bytes | 155 | 3.55 / 2.99 | 1.97 / 1.75 | 1.27 / 1.10 | 1.75 / 1.68 | 2.70 / 2.46 | 1.17 / 1.01 |
@@ -101,7 +103,7 @@ Each piece gets a new compressor or decompressor.
 
 **Silesia, whole and in pieces, compression**
 
-| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+| Task | Level | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
 |---|---|---|---|---|---|---|---|---|
 | Compress Silesia | 1 | 490 | 2.11 / 2.14, -13.7% | 1.69 / 1.67, -19.7% | 1.46 / 1.45, -1.9% | 1.92 / 1.89, -19.7% | 0.40 / 0.41, -71.6% | 1.78 / 1.76, +2.9% |
 | Compress Silesia | 6 | 207 | 4.73 / 4.86, +0.7% | 2.31 / 2.28, -0.5% | 1.42 / 1.40, -0.4% | 2.08 / 2.05, -0.5% |  | 1.54 / 1.52, +1.6% |
@@ -119,7 +121,7 @@ miniz_oxide's times for compressing pieces of 1024 and 4096 bytes varied by up t
 
 **AMD Ryzen 9 9950X3D, whole files, MB/s (higher is better)**
 
-| Case | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+| Case | miniz_oxide | zlib-rs | sirocco | ferroflate |
 |---|---|---|---|---|
 | compress level 1, Compress | 309 (87.6 MB) | 468 (94.1 MB) | 472 (77.1 MB) | 714 (75.6 MB) |
 | compress level 6, Compress | 48 (68.1 MB) | 122 (68.9 MB) | 183 (68.9 MB) | 298 (68.6 MB) |
@@ -130,7 +132,7 @@ miniz_oxide's times for compressing pieces of 1024 and 4096 bytes varied by up t
 
 **AMD Ryzen 9 9950X3D, small streams, ns per stream (lower is better)**
 
-| Case | Bytes | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+| Case | Bytes | miniz_oxide | zlib-rs | sirocco | ferroflate |
 |---|---|---|---|---|---|
 | compress, fresh | 64 | 3705 (15947 KB) | 4100 (14638 KB) | 2636 (14630 KB) | 1397 (14329 KB) |
 | compress, reset | 64 | 3115 (15947 KB) | 3147 (14638 KB) | 1539 (14630 KB) | 1375 (14329 KB) |
@@ -159,7 +161,7 @@ miniz_oxide's times for compressing pieces of 1024 and 4096 bytes varied by up t
 
 **Apple M1, whole files, MB/s (higher is better)**
 
-| Case | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+| Case | miniz_oxide | zlib-rs | sirocco | ferroflate |
 |---|---|---|---|---|
 | compress level 1, Compress | 229 (87.6 MB) | 296 (94.1 MB) | 339 (77.1 MB) | 502 (75.6 MB) |
 | compress level 6, Compress | 42 (68.1 MB) | 91 (68.9 MB) | 148 (68.9 MB) | 209 (68.6 MB) |
@@ -170,7 +172,7 @@ miniz_oxide's times for compressing pieces of 1024 and 4096 bytes varied by up t
 
 **Apple M1, small streams, ns per stream (lower is better)**
 
-| Case | Bytes | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+| Case | Bytes | miniz_oxide | zlib-rs | sirocco | ferroflate |
 |---|---|---|---|---|---|
 | compress, fresh | 64 | 9092 (15947 KB) | 9836 (14638 KB) | 5243 (14630 KB) | 2058 (14329 KB) |
 | compress, reset | 64 | 6712 (15947 KB) | 6079 (14638 KB) | 2235 (14630 KB) | 2017 (14329 KB) |
@@ -199,7 +201,7 @@ miniz_oxide's times for compressing pieces of 1024 and 4096 bytes varied by up t
 
 With a new compressor for each input, miniz_oxide's times varied between runs by up to 2.8 times at 1024 bytes and 1.4 times at 4096 bytes, so its values in those two rows are uncertain. The other engines stayed within 2%.
 
-## Where blood-deflate loses
+## Where ferroflate loses
 
 Every case above in which it is slower by either measure, or writes more bytes. Generated from the same data.
 

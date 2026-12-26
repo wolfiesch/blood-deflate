@@ -1,6 +1,6 @@
 //! pack OUT_DIR CORPUS_DIR... : writes `cases.pk`, and what this crate makes of it at the level
 //! matching each of Blood's, for `parity/run.sh` to compare with Blood.
-use blood_deflate_fuzz::expand;
+use ferroflate_fuzz::expand;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -39,7 +39,7 @@ fn main() {
         for (blood, level) in [0, 2, 1, 3, 4, 6, 7, 8, 9, 10].into_iter().enumerate() {
             let (cases, dir) = (&cases, &args[1]);
             s.spawn(move || {
-                let mut encoder = blood_deflate::Deflater::matching_blood();
+                let mut encoder = ferroflate::Deflater::matching_blood();
                 let (mut out, mut sizes) = (Vec::new(), String::new());
                 for case in cases {
                     let before = out.len();

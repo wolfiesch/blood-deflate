@@ -1,5 +1,5 @@
 [package]
-name = "blood-deflate-fuzz"
+name = "ferroflate-fuzz"
 version = "0.0.0"
 edition = "2021"
 publish = false
@@ -10,7 +10,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
-blood-deflate = { path = ".." }
+ferroflate = { path = ".." }
 libfuzzer-sys = "0.4"
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 libdeflater = "1.27"

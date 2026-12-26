@@ -15,14 +15,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5a7de6b57eacbfc41e2b56113b8ddc1e884ec7f65c10f8613d90923444f195bc"
 
 [[package]]
-name = "blood-deflate"
-version = "0.2.0"
-dependencies = [
- "crc32fast",
- "simd-adler32",
-]
-
-[[package]]
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -76,6 +68,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferroflate"
+version = "0.2.1"
+dependencies = [
+ "crc32fast",
+ "simd-adler32",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -85,8 +85,8 @@ checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 name = "flate2"
 version = "1.1.11"
 dependencies = [
- "blood-deflate",
  "crc32fast",
+ "ferroflate",
  "libz-ng-sys",
  "miniz_oxide",
  "sirocco",

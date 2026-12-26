@@ -1,5 +1,5 @@
 //! gzip headers, trailers and members, and streams compressed in independent parts.
-use blood_deflate::{gzip, gzip::Decoder, inflate::Error, Deflater, Encoder, Flush};
+use ferroflate::{gzip, gzip::Decoder, inflate::Error, Deflater, Encoder, Flush};
 use flate2::{read::GzDecoder, Compression, GzBuilder};
 use std::io::{Read, Write};
 
@@ -222,6 +222,6 @@ fn parts_join_to_one_stream_whatever_made_them() {
         // A one-shot call afterwards sees no history.
         let mut after = Vec::new();
         used.deflate(&data[..50_000], level, &mut after);
-        assert!(after == blood_deflate::deflate(&data[..50_000], level));
+        assert!(after == ferroflate::deflate(&data[..50_000], level));
     }
 }

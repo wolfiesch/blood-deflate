@@ -13,7 +13,7 @@ You need Python 3.9, Rust, git, curl, a C compiler and CMake. The first run down
 | Engine | Language | Through flate2 |
 |---|---|---|
 | miniz_oxide | Rust | yes, its default |
-| blood-deflate | Rust | yes, with `flate2.patch` |
+| ferroflate | Rust | yes, with `flate2.patch` |
 | sirocco | Rust | yes |
 | zlib-rs | Rust | yes |
 | zlib-ng | C | yes |

@@ -23,8 +23,8 @@ type Result<T, E = Box<dyn Error>> = std::result::Result<T, E>;
 const ENGINES: &[&str] = &[
     #[cfg(feature = "miniz")]
     "miniz",
-    #[cfg(feature = "blood")]
-    "blood",
+    #[cfg(feature = "ferroflate")]
+    "ferroflate",
     #[cfg(feature = "sirocco")]
     "sirocco",
     #[cfg(feature = "zlib-rs")]

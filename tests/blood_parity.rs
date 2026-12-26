@@ -5,7 +5,7 @@ mod corpus;
 
 use std::io::Read;
 
-use blood_deflate::Deflater;
+use ferroflate::Deflater;
 
 /// CRC-32 of the streams Blood v0.0.22 writes at levels 0 to 9 for every input of one kind, in
 /// corpus order. They come from Blood itself. A change here means the output has diverged.
@@ -222,10 +222,10 @@ fn zlib_wraps_the_same_stream() {
         .find(|(name, _)| name == "sheet-50000")
         .unwrap();
     for level in [0, 1, 3, 5, 6, 10, 200] {
-        let stream = blood_deflate::zlib(&data, level);
+        let stream = ferroflate::zlib(&data, level);
         assert_eq!(
             stream[2..stream.len() - 4],
-            blood_deflate::deflate(&data, level.min(10))
+            ferroflate::deflate(&data, level.min(10))
         );
         let mut decoded = Vec::new();
         flate2::read::ZlibDecoder::new(&stream[..])

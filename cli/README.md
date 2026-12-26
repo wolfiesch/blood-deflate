@@ -1,6 +1,6 @@
 # wolf-zip
 
-Compress and decompress `.gz` files on every core, with gzip's options. Written in safe Rust on top of [blood-deflate](https://github.com/wolfiesch/blood-deflate).
+Compress and decompress `.gz` files on every core, with gzip's options. Written in safe Rust on top of [ferroflate](https://github.com/wolfiesch/ferroflate).
 
 ```console
 cargo install wolf-zip
@@ -21,10 +21,10 @@ To use it in place of gzip, link it under the names `gzip`, `gunzip` and `zcat` 
 
 ## Differences from GNU gzip
 
-- **More levels.** `-0` stores without compressing, and `--level 10` gives the smallest files, slowly. `-6`, the default, and `-7` are the same: both use level 7 of blood-deflate.
+- **More levels.** `-0` stores without compressing, and `--level 10` gives the smallest files, slowly. `-6`, the default, and `-7` are the same: both use level 7 of ferroflate.
 - **Decompression** decodes on one thread and writes on another. More threads do not help.
 - **Not supported:** `.Z` and `.zip` files, `--rsyncable`, `--ascii`, and the date and checksum columns of `-lv`.
 
 ## License
 
-The same as blood-deflate: MIT and BSD-3-Clause. THIRD-PARTY-NOTICES.md has the full texts. Keep it with binary distributions.
+The same as ferroflate: MIT and BSD-3-Clause. THIRD-PARTY-NOTICES.md has the full texts. Keep it with binary distributions.

@@ -1,5 +1,5 @@
 //! Streaming encoder interoperability and progress under backpressure.
-use blood_deflate::{deflate, zlib, Encoder, Flush, Progress};
+use ferroflate::{deflate, zlib, Encoder, Flush, Progress};
 use flate2::{Decompress, FlushDecompress, Status};
 
 fn push(e: &mut Encoder, mut data: &[u8], mode: Flush, width: usize, wire: &mut Vec<u8>) {

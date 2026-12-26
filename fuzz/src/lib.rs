@@ -1,5 +1,5 @@
 //! Shared by the fuzz targets and the parity check.
-use blood_deflate::Deflater;
+use ferroflate::Deflater;
 
 /// Expands a short program into up to `cap` bytes, so a small fuzz input reaches the block
 /// splitting, long matches and window edges that only large data exercises.
@@ -64,7 +64,7 @@ pub fn check(encoder: &mut Deflater, data: &[u8], level: u8) {
     encoder.deflate(data, level, &mut stream);
     assert_eq!(&stream[..4], b"kept");
     let stream = &stream[4..];
-    assert!(stream == blood_deflate::deflate(data, level), "reuse changed the output");
+    assert!(stream == ferroflate::deflate(data, level), "reuse changed the output");
     // Incompressible data ends up in stored blocks, at five bytes each.
     assert!(
         stream.len() <= data.len() + data.len() / 512 + 64,
@@ -81,7 +81,7 @@ pub fn check(encoder: &mut Deflater, data: &[u8], level: u8) {
     let back = miniz_oxide::inflate::decompress_to_vec(stream).expect("miniz rejects the stream");
     assert!(back == data);
 
-    let zlib = blood_deflate::zlib(data, level);
+    let zlib = ferroflate::zlib(data, level);
     let back = miniz_oxide::inflate::decompress_to_vec_zlib(&zlib).expect("bad zlib stream");
     assert!(back == data);
 }

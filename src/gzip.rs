@@ -2,7 +2,7 @@
 //! [`Encoder::gzip`](crate::Encoder::gzip).
 //!
 //! ```
-//! use blood_deflate::{gzip, gzip::Decoder};
+//! use ferroflate::{gzip, gzip::Decoder};
 //!
 //! let data = b"to be, or not to be, that is the question".repeat(100);
 //! let file = gzip(&data, 6);

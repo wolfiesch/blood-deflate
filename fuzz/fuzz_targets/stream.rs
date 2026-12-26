@@ -1,7 +1,7 @@
 #![no_main]
 //! Vary buffer sizes, flush boundaries and levels, then decode through unrelated implementations.
-use blood_deflate::{inflate::Inflater, Encoder, Flush};
-use blood_deflate_fuzz::expand;
+use ferroflate::{inflate::Inflater, Encoder, Flush};
+use ferroflate_fuzz::expand;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|input: &[u8]| {

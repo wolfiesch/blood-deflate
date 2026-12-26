@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 492" width="840" height="492" role="img" aria-labelledby="tradeoff-title tradeoff-desc">
 <title id="tradeoff-title">Compression: speed against file size</title>
-<desc id="tradeoff-desc">AMD Ryzen 9 9950X3D, miniz_oxide: level 1 461 MB/s and 78.5% saved, level 6 96 MB/s and 82.3% saved, level 9 51 MB/s and 82.4% saved. AMD Ryzen 9 9950X3D, zlib-rs: level 1 716 MB/s and 74.9% saved, level 6 205 MB/s and 82.2% saved, level 9 65 MB/s and 82.5% saved. AMD Ryzen 9 9950X3D, sirocco: level 1 600 MB/s and 80.6% saved, level 6 282 MB/s and 82.2% saved, level 9 219 MB/s and 82.4% saved. AMD Ryzen 9 9950X3D, blood-deflate: level 1 864 MB/s and 80.7% saved, level 6 389 MB/s and 82.3% saved, level 9 249 MB/s and 82.8% saved. Apple M1, miniz_oxide: level 1 311 MB/s and 78.5% saved, level 6 76 MB/s and 82.3% saved, level 9 39 MB/s and 82.4% saved. Apple M1, zlib-rs: level 1 417 MB/s and 74.9% saved, level 6 140 MB/s and 82.2% saved, level 9 49 MB/s and 82.5% saved. Apple M1, sirocco: level 1 392 MB/s and 80.6% saved, level 6 209 MB/s and 82.2% saved, level 9 158 MB/s and 82.4% saved. Apple M1, blood-deflate: level 1 538 MB/s and 80.7% saved, level 6 264 MB/s and 82.3% saved, level 9 168 MB/s and 82.8% saved.</desc>
+<desc id="tradeoff-desc">AMD Ryzen 9 9950X3D, miniz_oxide: level 1 461 MB/s and 78.5% saved, level 6 96 MB/s and 82.3% saved, level 9 51 MB/s and 82.4% saved. AMD Ryzen 9 9950X3D, zlib-rs: level 1 716 MB/s and 74.9% saved, level 6 205 MB/s and 82.2% saved, level 9 65 MB/s and 82.5% saved. AMD Ryzen 9 9950X3D, sirocco: level 1 600 MB/s and 80.6% saved, level 6 282 MB/s and 82.2% saved, level 9 219 MB/s and 82.4% saved. AMD Ryzen 9 9950X3D, ferroflate: level 1 864 MB/s and 80.7% saved, level 6 389 MB/s and 82.3% saved, level 9 249 MB/s and 82.8% saved. Apple M1, miniz_oxide: level 1 311 MB/s and 78.5% saved, level 6 76 MB/s and 82.3% saved, level 9 39 MB/s and 82.4% saved. Apple M1, zlib-rs: level 1 417 MB/s and 74.9% saved, level 6 140 MB/s and 82.2% saved, level 9 49 MB/s and 82.5% saved. Apple M1, sirocco: level 1 392 MB/s and 80.6% saved, level 6 209 MB/s and 82.2% saved, level 9 158 MB/s and 82.4% saved. Apple M1, ferroflate: level 1 538 MB/s and 80.7% saved, level 6 264 MB/s and 82.3% saved, level 9 168 MB/s and 82.8% saved.</desc>
 <style>
 text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
 .title { font-size: 18px; font-weight: 600 }
@@ -10,24 +10,24 @@ text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Aria
 .card { fill: #ffffff; stroke: #d1d9e0 }
 .grid { stroke: #e4e8ec }
 .axis { stroke: #818b98 }
-.blood { --c: #c4302b }
+.ferroflate { --c: #c4302b }
 .sirocco { --c: #57606a }
 .zlib-rs { --c: #8c959f }
 .miniz { --c: #b9c0c8 }
 .bar, .dot { fill: var(--c) }
 .path { stroke: var(--c); fill: none; stroke-width: 2 }
-text.blood { fill: #c4302b; font-weight: 600 }
+text.ferroflate { fill: #c4302b; font-weight: 600 }
 @media (prefers-color-scheme: dark) {
   text { fill: #f0f6fc }
   .soft { fill: #9198a1 }
   .card { fill: #0d1117; stroke: #3d444d }
   .grid { stroke: #262c34 }
   .axis { stroke: #656c76 }
-  .blood { --c: #ff6a60 }
+  .ferroflate { --c: #ff6a60 }
   .sirocco { --c: #b1bac4 }
   .zlib-rs { --c: #7d8590 }
   .miniz { --c: #545d68 }
-  text.blood { fill: #ff6a60 }
+  text.ferroflate { fill: #ff6a60 }
 }
 </style>
 <rect x="0.5" y="0.5" width="839" height="491" rx="8" class="card"/>
@@ -74,11 +74,11 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <circle cx="266.1" cy="169.2" r="4.5" class="dot sirocco"/>
 <circle cx="243.7" cy="165.5" r="4.5" class="dot sirocco"/>
 <text x="334.7" y="231.1" class="small" text-anchor="start">sirocco</text>
-<polyline points="364.9,207.1 294.6,167.8 255.1,154.9" class="path blood"/>
-<circle cx="364.9" cy="207.1" r="4.5" class="dot blood"/>
-<circle cx="294.6" cy="167.8" r="4.5" class="dot blood"/>
-<circle cx="255.1" cy="154.9" r="4.5" class="dot blood"/>
-<text x="306.6" y="163.8" class="blood" text-anchor="start">blood-deflate</text>
+<polyline points="364.9,207.1 294.6,167.8 255.1,154.9" class="path ferroflate"/>
+<circle cx="364.9" cy="207.1" r="4.5" class="dot ferroflate"/>
+<circle cx="294.6" cy="167.8" r="4.5" class="dot ferroflate"/>
+<circle cx="255.1" cy="154.9" r="4.5" class="dot ferroflate"/>
+<text x="306.6" y="163.8" class="ferroflate" text-anchor="start">ferroflate</text>
 <text x="484.0" y="90.0" class="head" text-anchor="start">Apple M1</text>
 <text x="484.0" y="110.0" class="soft small" text-anchor="start">Space saved</text>
 <line x1="484.0" y1="378.5" x2="804.0" y2="378.5" class="grid"/>
@@ -120,10 +120,10 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <circle cx="655.7" cy="169.2" r="4.5" class="dot sirocco"/>
 <circle cx="631.3" cy="165.5" r="4.5" class="dot sirocco"/>
 <text x="713.1" y="231.1" class="small" text-anchor="start">sirocco</text>
-<polyline points="739.1,207.1 676.1,167.8 636.5,154.9" class="path blood"/>
-<circle cx="739.1" cy="207.1" r="4.5" class="dot blood"/>
-<circle cx="676.1" cy="167.8" r="4.5" class="dot blood"/>
-<circle cx="636.5" cy="154.9" r="4.5" class="dot blood"/>
-<text x="688.1" y="163.8" class="blood" text-anchor="start">blood-deflate</text>
-<text x="24.0" y="474.0" class="soft small" text-anchor="start">blood-deflate 0.1.2 through flate2, 84 real files (packages, ZIP files and PNG images), 1 thread, 10 and 8 rounds.</text>
+<polyline points="739.1,207.1 676.1,167.8 636.5,154.9" class="path ferroflate"/>
+<circle cx="739.1" cy="207.1" r="4.5" class="dot ferroflate"/>
+<circle cx="676.1" cy="167.8" r="4.5" class="dot ferroflate"/>
+<circle cx="636.5" cy="154.9" r="4.5" class="dot ferroflate"/>
+<text x="688.1" y="163.8" class="ferroflate" text-anchor="start">ferroflate</text>
+<text x="24.0" y="474.0" class="soft small" text-anchor="start">ferroflate 0.1.2 through flate2, 84 real files (packages, ZIP files and PNG images), 1 thread, 10 and 8 rounds.</text>
 </svg>
