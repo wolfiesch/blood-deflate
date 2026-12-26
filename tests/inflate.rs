@@ -497,6 +497,38 @@ fn neighboring_literals_with_codes_of_all_widths() {
     }
 }
 
+/// A match may start after the buffer's limit, if one before it in the same
+/// step of the loop reached past that limit.
+#[test]
+fn near_matches_after_longer_ones_at_any_buffer_limit() {
+    let mut lit = [0; 286];
+    (lit[257], lit[267]) = (1, 2);
+    (lit[b'a' as usize], lit[256]) = (3, 3);
+    let mut dist = [0; 30];
+    (dist[2], dist[8]) = (1, 1);
+    for start in 300..340u32 {
+        let history: Vec<u8> = (0..start).map(|i| (i * i / 7) as u8).collect();
+        let mut bits = Stream::stored(&history);
+        bits.dynamic(&lit, &dist);
+        for _ in 0..10_000 {
+            // 16 bytes from 17 back, then 3 from 3 back.
+            bits.code(2, 2);
+            bits.put(1, 1);
+            bits.code(1, 1);
+            bits.put(0, 3);
+            bits.code(0, 1);
+            bits.code(0, 1);
+        }
+        bits.code(7, 3);
+        let expected = decompress_to_vec(&bits.data).unwrap();
+        stream(&bits.data, &expected, false, &[(usize::MAX / 2, 1024)]);
+        let mut output = vec![0; expected.len()];
+        let done = Inflater::new(false).decompress(&bits.data, &mut output);
+        assert_eq!(done, Ok(true), "{start}");
+        assert!(output == expected, "{start}");
+    }
+}
+
 #[test]
 fn distances_too_far_keep_the_output_before_them() {
     let mut lit = [0; 286];
