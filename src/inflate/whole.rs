@@ -318,6 +318,9 @@ fn codes_copying<const MOST: usize, const FAR: bool>(
     if rest.len() < 16 || at > end || at < BEFORE {
         return;
     }
+    // Where the copy of a second whole step may start, if the first began at
+    // `end`. What it made fits a byte.
+    let last = end + usize::from(u8::MAX);
     bits.fill(&mut rest);
     let (mut index, mut total) = steps.next::<MOST>(bits.word);
     let mut run = Run::default();
@@ -346,10 +349,10 @@ fn codes_copying<const MOST: usize, const FAR: bool>(
                         let from = made + (distance.wrapping_neg() & (WINDOW - 1));
                         &out[at - WINDOW..at + ROOM][..WINDOW + ROOM][from..from + MOST]
                     } else {
-                        // A copy starts before `at`, so only too great a
-                        // distance, which wraps around, is past `end`.
+                        // Only too great a distance, which wraps around, is
+                        // past `last`.
                         let from = (at + made).wrapping_sub(distance);
-                        if from > end {
+                        if from > last {
                             // Keep what the step before this one made.
                             at += made;
                             break Err(Error::Malformed);
