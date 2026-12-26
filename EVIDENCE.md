@@ -377,6 +377,18 @@ Version 0.2.0 reads and writes gzip. The code that searches for matches and the 
 - **Compress on several threads** with `Deflater::deflate_part`, which compresses one part of an input and can refer to the data before it. [wolf-zip](cli/README.md), a gzip program, is built on it and writes the same file with any number of threads.
 - **One more dependency:** `crc32fast`, for the gzip checksum.
 
+### File sizes at the default level
+
+For each of the 120 files in [bench/files.json](bench/files.json), we ran `wolf-zip -6 -c -p8` and `pigz -6 -c -p8` (pigz 2.8), reading from standard input and keeping each program's default block size. We checked that both outputs decompressed to the original bytes.
+
+| Input | Files | wolf-zip bytes | pigz bytes | Smaller with wolf-zip |
+|---|---:|---:|---:|---:|
+| Silesia | 12 | 66,859,171 | 68,237,777 | 10 |
+| Packages | 48 | 10,839,739 | 10,971,950 | 37 |
+| PNG | 36 | 11,087,656 | 11,118,118 | 32 |
+| ZIP | 24 | 8,324,378 | 8,350,659 | 15 |
+| Total | 120 | 97,110,944 | 98,678,504 | 94 |
+
 ## Safety
 
 | Engine | `unsafe` blocks | `unsafe` functions |
