@@ -50,10 +50,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ferroflate"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3c32f4d28a58cd302b1475c9c59fcc785e0df3f3119bff438849cdf0f52562f"
+dependencies = [
+ "crc32fast",
+ "simd-adler32",
+]
+
+[[package]]
 name = "ferroflate-fuzz"
 version = "0.0.0"
 dependencies = [
- "ferroflate",
+ "ferroflate 0.2.2",
+ "ferroflate 0.2.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "flate2",
  "libdeflater",
  "libfuzzer-sys",

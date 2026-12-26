@@ -11,6 +11,9 @@ cargo-fuzz = true
 
 [dependencies]
 ferroflate = { path = ".." }
+# `six` and `same` require the same compressed bytes as this release. A change that is meant to
+# alter the output makes them fail. Move this to the release with that change once it is out.
+released = { package = "ferroflate", version = "=0.2.2" }
 libfuzzer-sys = "0.4"
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 libdeflater = "1.27"
@@ -54,6 +57,20 @@ bench = false
 [[bin]]
 name = "reuse"
 path = "fuzz_targets/reuse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "six"
+path = "fuzz_targets/six.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "same"
+path = "fuzz_targets/same.rs"
 test = false
 doc = false
 bench = false
