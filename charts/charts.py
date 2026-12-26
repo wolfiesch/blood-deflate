@@ -18,8 +18,9 @@ from pathlib import Path
 ENGINES = {"ferroflate": "ferroflate", "sirocco": "sirocco", "zlib-rs": "zlib-rs", "miniz": "miniz_oxide"}
 UNPACK, PACK = ["unpack", "unzip", "idat"], ["package", "zip", "png"]
 LEVELS = [1, 6, 9]
-# Rust engines that flate2 cannot use, so the benchmark calls them directly.
-DIRECT = ["deflate-turbo", "zune-inflate", "zenflate", "zflate", "giong-flate"]
+# Every engine in the benchmark: Rust first, then C.
+ALL = ENGINES | {e: e for e in ["deflate-turbo", "zune-inflate", "zenflate", "zflate", "giong-flate", "fdeflate"]}
+ALL |= {"zlib-ng": "zlib-ng (C)", "libdeflate": "libdeflate (C)"}
 
 # Each file brings its own background, so it stays readable wherever it is shown.
 STYLE = """
@@ -186,27 +187,30 @@ def tradeoff(runs, note):
 def engines(folders, version):
     runs = [load(run, "engines") for run in folders]
     rust = {json.loads((run / "environment.json").read_text())["rustc"].split()[1] for run in folders}
-    left, gap, width, top = [136, 492], 20, 220, 128
+    left, gap, width, top = [136, 492], 18, 220, 146
     tasks = [("Decompress", "decode", 0, "")] + [(f"Compress, level {l}", "encode", l, "") for l in LEVELS]
     tasks.append(("Decompress 4 KiB pieces", "decode-pieces", 0, "@4096"))
 
     def compare(cases, engine, scenario, level, end):
-        """Speed against miniz_oxide, and for compression how much larger the output is."""
+        """Speed against miniz_oxide, and for compression how much larger the output is. None without this level."""
         ours, base = ({f: v for f, v in cases[e, scenario, level].items() if f.endswith(end)} for e in (engine, "miniz"))
-        assert ours and ours.keys() == base.keys()
+        if not ours:
+            return None
+        assert ours.keys() == base.keys()
         return (statistics.geometric_mean(base[f][0] / ours[f][0] for f in ours),
                 level and sum(v[2] for v in ours.values()) / sum(v[2] for v in base.values()) - 1)
 
-    found = [[[compare(cases, engine, *task[1:]) for engine in ["ferroflate"] + DIRECT] for task in tasks]
+    found = [[[compare(cases, engine, *task[1:]) for engine in ALL] for task in tasks]
              for *_, cases in runs]
-    scale = width / max(times for panel in found for group in panel for times, _ in group)
-    title = "ferroflate and five more Rust engines"
+    scale = width / max(result[0] for panel in found for group in panel for result in group if result)
+    title = "Twelve DEFLATE engines on the Silesia files"
     body = [text(24, 36, title, "title"),
-            text(24, 58, "How many times as fast as miniz_oxide on the Silesia files. Longer bars are faster.", "soft"),
-            text(24, 76, "For compression, the percentage compares the output size with miniz_oxide's. Below zero is smaller.", "soft")]
+            text(24, 58, "How many times as fast as miniz_oxide, flate2's default engine. Longer bars are faster.", "soft"),
+            text(24, 76, "For compression, the percentage compares the output size with miniz_oxide's. Below zero is smaller.", "soft"),
+            text(24, 94, "The same level can mean a different amount of work in each engine.", "soft")]
     desc = []
     for x, (cpu, *_), panel in zip(left, runs, found):
-        body.append(text(x, 108, cpu, "head"))
+        body.append(text(x, 126, cpu, "head"))
         y = top
         for (task, _, level, _), group in zip(tasks, panel):
             if x == left[0]:
@@ -214,21 +218,26 @@ def engines(folders, version):
             y += 22
             body.append(line(x + scale, y - 3, x + scale, y + len(group) * gap - 3, "axis"))
             said = []
-            for engine, (times, grew) in zip(["ferroflate"] + DIRECT, group):
+            for (engine, name), result in zip(ALL.items(), group):
                 kind = "ferroflate" if engine == "ferroflate" else ""
-                label = f"{times:.2f}x" + (f", {grew:+.1%}" if level else "")
-                said.append(f"{engine} {label}")
                 if x == left[0]:
-                    body.append(text(24, y + 11, engine, kind))
-                body.append(f'<rect x="{x}" y="{y}" width="{times * scale:.1f}" height="14" rx="2" class="bar {kind or "zlib-rs"}"/>')
-                body.append(text(x + times * scale + 6, y + 11, label, kind or "soft"))
+                    body.append(text(24, y + 11, name, kind))
+                if result:
+                    times, grew = result
+                    label, end = f"{times:.2f}x" + (f", {grew:+.1%}" if level else ""), x + times * scale
+                    body.append(f'<rect x="{x}" y="{y}" width="{times * scale:.1f}" height="13" rx="2" class="bar {kind or "zlib-rs"}"/>')
+                else:
+                    label, end = f"no level {level}", x + scale
+                said.append(f"{name} {label}")
+                body.append(text(end + 6, y + 11, label, kind or "soft"))
                 y += gap
             desc.append(f"{cpu}, {task}: {'; '.join(said)}.")
             y += 14
     rounds = " and ".join(f"{n} rounds on the {cpu}" for cpu, n, _ in runs)
-    body += [text(24, y + 12, f"ferroflate {version} through flate2, the other five called directly. Rust {', '.join(sorted(rust))}, 1 thread.", "soft small"),
-             text(24, y + 30, f"Geometric mean over 12 files, {rounds}.", "soft small")]
-    write("engines", y + 48, title, " ".join(desc), body)
+    body += [text(24, y + 12, "Through flate2: ferroflate, sirocco, zlib-rs, miniz_oxide and zlib-ng. The other seven are called directly.", "soft small"),
+             text(24, y + 30, f"fdeflate has a single compression level, shown as level 1. ferroflate {version}, Rust {', '.join(sorted(rust))}, 1 thread.", "soft small"),
+             text(24, y + 48, f"Geometric mean over 12 files, {rounds}.", "soft small")]
+    write("engines", y + 66, title, " ".join(desc), body)
 
 
 def main():
