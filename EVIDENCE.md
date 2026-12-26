@@ -396,8 +396,8 @@ Version 0.1.1, on x86-64. Hours are added up over parallel fuzzing processes:
 
 Each target also ran for 35 minutes on an Apple M5, with no failures.
 
-Version 0.2.0, on x86-64. Hours are added up over parallel fuzzing processes:
+Version 0.2.0, commit `1c1017b` on x86-64. The total counts 32 parallel fuzzing processes running for 15 minutes each:
 
 | Target | Hours | Inputs | Failures |
 |---|---|---|---|
-| gzip | 6.0 | 6,588,555 | 0 |
+| gzip | 8.0 | 10,286,605 | 0 |
