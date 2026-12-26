@@ -7,7 +7,7 @@ use std::thread;
 const HELP: &str = "\
 Compress files to .gz on every core, or decompress them.
 
-Usage: blood-gzip [OPTION]... [FILE]...
+Usage: wolf-zip [OPTION]... [FILE]...
 
 Each FILE is replaced with FILE.gz, or back with -d. Without a FILE, or for -,
 standard input goes to standard output.

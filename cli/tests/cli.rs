@@ -7,7 +7,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, UNIX_EPOCH};
 use tempfile::{tempdir, TempDir};
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_blood-gzip");
+const PROGRAM: &str = env!("CARGO_BIN_EXE_wolf-zip");
 
 fn run(folder: &TempDir, arguments: &[&str]) -> Output {
     Command::new(PROGRAM)

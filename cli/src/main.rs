@@ -17,7 +17,7 @@ use std::process::{exit, ExitCode};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const PROGRAM: &str = "blood-gzip";
+pub const PROGRAM: &str = "wolf-zip";
 
 /// The output file being written, for the signal handler to remove.
 static UNFINISHED: Mutex<Option<PathBuf>> = Mutex::new(None);

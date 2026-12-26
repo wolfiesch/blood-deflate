@@ -1,5 +1,5 @@
 [package]
-name = "blood-gzip"
+name = "wolf-zip"
 version = "0.1.0"
 description = "Compress and decompress .gz files on every core, with gzip's options."
 edition = "2021"

@@ -1,12 +1,12 @@
-# blood-gzip
+# wolf-zip
 
 Compress and decompress `.gz` files on every core, with gzip's options. Written in safe Rust on top of [blood-deflate](https://github.com/wolfiesch/blood-deflate).
 
 ```console
-blood-gzip big.log              # replaces big.log with big.log.gz
-blood-gzip -d big.log.gz        # and back
-tar c folder | blood-gzip -9 > folder.tar.gz
-blood-gzip -p 4 -k big.log      # 4 threads, keep big.log
+wolf-zip big.log              # replaces big.log with big.log.gz
+wolf-zip -d big.log.gz        # and back
+tar c folder | wolf-zip -9 > folder.tar.gz
+wolf-zip -p 4 -k big.log      # 4 threads, keep big.log
 ```
 
 Any gzip reader can read the files. The same input, level and block size give the same bytes on any number of threads.
