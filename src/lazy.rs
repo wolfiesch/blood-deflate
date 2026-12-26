@@ -50,7 +50,8 @@ pub(crate) fn deflate(
     slab[cap..cap + SYM_STRIDE].fill(0);
     let mut at = scratch.prefix;
     let mut ts = TokStream::new(at, 0, cap, cap, apart, marks);
-    let mut counts = Counts::new(data);
+    // Short streams finish before the first adaptation, eight stretches in.
+    let mut counts = None;
     if at == 0 {
         ts.literal(slab, data[0]);
         at = 1;
@@ -64,6 +65,7 @@ pub(crate) fn deflate(
         ts.reserve(slab, w, out, data, at, stop - at);
         turn += 1;
         if turn & 15 == 8 {
+            let counts = counts.get_or_insert_with(|| Counts::new(data));
             counts.learn(&ts.seen);
             let now = counts.are_dear(dear);
             if now != dear {
@@ -141,8 +143,21 @@ impl Search {
         let [long, short] = chains.map(|chain| chain.leading::<N>().unwrap());
         let probe = |at: usize| {
             let slot = at & (N - 1);
-            let near = link_dist(at, usize::from(short[slot]), at);
-            let far = link_dist(at, usize::from(long[slot]), at);
+            let distance = |link: u16| {
+                let prev = usize::from(link);
+                if N == 4_096 {
+                    // No wrap or key change before the first model update.
+                    at - prev
+                } else if N <= WINDOW {
+                    // Relinking with new keys can leave a head at or ahead of
+                    // the probe. With no wrap, link_dist maps it to byte zero.
+                    at - if prev < at { prev } else { 0 }
+                } else {
+                    link_dist(at, prev, at)
+                }
+            };
+            let near = distance(short[slot]);
+            let far = distance(long[slot]);
             let nl = match8(data, at, at - near);
             let fl = match8(data, at, at - far);
             if fl > nl {

@@ -77,6 +77,93 @@ mod engine {
     }
 }
 
+#[cfg(feature = "deflate-turbo")]
+mod engine {
+    use deflate_turbo::{compress_bound, Compressor, Decompressor, Format, Level};
+    pub const LEVELS: &[u32] = &[1, 6, 9];
+    pub fn decode(z: &[u8], out: &mut [u8]) -> usize {
+        Decompressor::new()
+            .decompress_into(z, out, Format::Zlib)
+            .unwrap()
+    }
+    pub fn encode(data: &[u8], level: u32, out: &mut Vec<u8>) {
+        let mut c = Compressor::new(Level::new(level as u8).unwrap());
+        out.resize(compress_bound(data.len(), Format::Zlib), 0);
+        let n = c.compress_into(data, out, Format::Zlib).unwrap();
+        out.truncate(n);
+    }
+}
+
+#[cfg(feature = "zune-inflate")]
+mod engine {
+    use zune_inflate::{DeflateDecoder, DeflateEncoder, DeflateEncodingOptions, DeflateOptions};
+    pub const LEVELS: &[u32] = &[1, 6, 9];
+    /// It always returns a new buffer, so its times include allocating one.
+    pub fn decode(z: &[u8], out: &mut Vec<u8>) -> usize {
+        let options = DeflateOptions::default().set_size_hint(out.len());
+        *out = DeflateDecoder::new_with_options(z, options)
+            .decode_zlib()
+            .unwrap();
+        out.len()
+    }
+    pub fn encode(data: &[u8], level: u32, out: &mut Vec<u8>) {
+        let options = DeflateEncodingOptions::default().set_level(level as u8);
+        *out = DeflateEncoder::new_with_options(data, options).encode_zlib();
+    }
+}
+
+#[cfg(feature = "zenflate")]
+mod engine {
+    use zenflate::{CompressionLevel, Compressor, Decompressor, Unstoppable};
+    /// libdeflate's levels. Its own scale runs from 0 to 200.
+    pub const LEVELS: &[u32] = &[1, 6, 9];
+    pub fn decode(z: &[u8], out: &mut [u8]) -> usize {
+        let done = Decompressor::new().zlib_decompress(z, out, Unstoppable);
+        done.unwrap().output_written
+    }
+    pub fn encode(data: &[u8], level: u32, out: &mut Vec<u8>) {
+        let mut c = Compressor::new(CompressionLevel::libdeflate(level));
+        out.resize(Compressor::zlib_compress_bound(data.len()), 0);
+        let n = c.zlib_compress(data, out, Unstoppable).unwrap();
+        out.truncate(n);
+    }
+}
+
+#[cfg(feature = "zflate")]
+mod engine {
+    use zflate::{zlib_compress_bound, CompressionLevel, Compressor, Decompressor};
+    pub const LEVELS: &[u32] = &[1, 6, 9];
+    pub fn decode(z: &[u8], out: &mut [u8]) -> usize {
+        Decompressor::new().zlib_decompress(z, out).unwrap()
+    }
+    pub fn encode(data: &[u8], level: u32, out: &mut Vec<u8>) {
+        let mut c = Compressor::new(CompressionLevel::new(level as u8).unwrap());
+        out.resize(zlib_compress_bound(data.len()), 0);
+        let n = c.zlib_compress(data, out).unwrap();
+        out.truncate(n);
+    }
+}
+
+#[cfg(feature = "giong-flate")]
+mod engine {
+    use giong_flate::zlib::{Decoder, Encoder};
+    pub const LEVELS: &[u32] = &[1, 6, 9];
+    pub fn decode(z: &[u8], out: &mut [u8]) -> usize {
+        let mut d = Decoder::new();
+        let (mut read, mut written) = (0, 0);
+        while !d.is_done() {
+            let step = d.decompress(&z[read..], &mut out[written..]).unwrap();
+            assert!(step.read + step.written > 0 || d.is_done(), "no progress");
+            read += step.read;
+            written += step.written;
+        }
+        written
+    }
+    pub fn encode(data: &[u8], level: u32, out: &mut Vec<u8>) {
+        Encoder::new(level as u8).compress(data, true, out);
+    }
+}
+
 const ENGINE: &str = {
     let all: &[&str] = &[
         #[cfg(feature = "miniz")]
@@ -93,6 +180,16 @@ const ENGINE: &str = {
         "fdeflate",
         #[cfg(feature = "libdeflate")]
         "libdeflate",
+        #[cfg(feature = "deflate-turbo")]
+        "deflate-turbo",
+        #[cfg(feature = "zune-inflate")]
+        "zune-inflate",
+        #[cfg(feature = "zenflate")]
+        "zenflate",
+        #[cfg(feature = "zflate")]
+        "zflate",
+        #[cfg(feature = "giong-flate")]
+        "giong-flate",
     ];
     assert!(all.len() == 1, "enable exactly one engine");
     all[0]

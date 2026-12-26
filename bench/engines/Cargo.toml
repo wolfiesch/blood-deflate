@@ -13,11 +13,21 @@ ferroflate = ["dep:flate2", "flate2/ferroflate", "flate2/runtime_detection"]
 zlib-ng = ["dep:flate2", "flate2/zlib-ng", "flate2/runtime_detection"]
 fdeflate = ["dep:fdeflate"]
 libdeflate = ["dep:libdeflater"]
+deflate-turbo = ["dep:deflate-turbo"]
+zune-inflate = ["dep:zune-inflate"]
+zenflate = ["dep:zenflate"]
+zflate = ["dep:zflate"]
+giong-flate = ["dep:giong-flate"]
 
 [dependencies]
 flate2 = { path = "../flate2", default-features = false, optional = true }
 fdeflate = { version = "=0.3.7", optional = true }
 libdeflater = { version = "=1.27.1", optional = true }
+deflate-turbo = { version = "=0.4.0", optional = true }
+zune-inflate = { version = "=0.2.56", optional = true }
+zenflate = { version = "=0.6.1", optional = true }
+zflate = { version = "=1.2.0", optional = true }
+giong-flate = { version = "=1.6.38", optional = true }
 miniz_oxide = { version = "=0.9.1", features = ["simd"] }
 
 [workspace]

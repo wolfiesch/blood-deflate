@@ -3,8 +3,8 @@
 use alloc::vec::Vec;
 
 use crate::common::{
-    distance_index, extend_match, hash_factor, load_u64, pack_match, BitWriter, Leading, LEN_SYM,
-    MAX_MATCH, WINDOW,
+    distance_index, extend_match, hash_factor, load_u64, pack_match, pack_pair, BitWriter, Leading,
+    LEN_SYM, MAX_MATCH, WINDOW,
 };
 use crate::huff::{emit_block_choice, BlockPlan, FIXED_LITERALS};
 
@@ -30,87 +30,105 @@ pub(crate) fn small(
         let links = crate::sized(&mut scratch.links, slots + input.len());
         let (head, prev) = links.split_at_mut(slots);
         head.fill(0);
-        encode::<1_024>(w, out, input, scratch.prefix, Chains { head, prev });
+        let shift = 64 - slots.trailing_zeros();
+        for (at, (prev, bytes)) in prev.iter_mut().zip(input.windows(3)).enumerate() {
+            let word = u64::from(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]));
+            let hash = word.wrapping_mul(hash_factor(3)) >> shift;
+            let slot = &mut head[hash as usize & (slots - 1)];
+            *prev = *slot;
+            *slot = at as u16;
+        }
+        encode::<1024, false>(w, out, input, scratch.prefix, Chains { prev });
     } else if input.len() <= 256 {
-        encode::<256>(
-            w,
-            out,
-            input,
-            0,
-            Chains {
-                head: &mut [0; 256],
-                prev: &mut [0; 256],
-            },
-        );
+        direct::<256>(w, out, input);
     } else {
-        encode::<1_024>(
-            w,
-            out,
-            input,
-            0,
-            Chains {
-                head: &mut [0; 1024],
-                prev: &mut [0; 1024],
-            },
-        );
+        direct::<1024>(w, out, input);
     }
 }
 
-struct Chains<'a> {
-    head: &'a mut [u16],
-    prev: &'a mut [u16],
+// Without a prefix the links need only ten bits. Mark a possible match if we have
+// seen the same hash including three more bits, even at position zero. Keep every
+// link in the original bucket: collisions still count against both search limits.
+const POSSIBLE: u16 = 1 << 15;
+
+fn direct<const N: usize>(w: &mut BitWriter, out: &mut Vec<u8>, input: &[u8]) {
+    let mut head = [0u16; N];
+    let mut seen = [[0u8; 8]; N];
+    let mut prev = [0u16; N];
+    let shift = 64 - N.trailing_zeros() - 3;
+    for (at, (link, bytes)) in prev.iter_mut().zip(input.windows(3)).enumerate() {
+        let word = u64::from(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]));
+        let hash = (word.wrapping_mul(hash_factor(3)) >> shift) as usize;
+        let bucket = (hash >> 3) & (N - 1);
+        let flag = &mut seen[bucket][hash & 7];
+        *link = head[bucket] | (u16::from(*flag) * POSSIBLE);
+        *flag = 1;
+        head[bucket] = at as u16;
+    }
+    encode::<N, true>(w, out, input, 0, Chains { prev: &prev });
 }
 
-impl Chains<'_> {
-    #[inline]
-    fn insert(&mut self, input: &[u8], at: usize) {
-        let &[a, b, c] = input[at..].leading().unwrap();
-        let word = u64::from(u32::from_le_bytes([a, b, c, 0]));
-        let slots = self.head.len();
-        let hash = word.wrapping_mul(hash_factor(3)) >> (64 - slots.trailing_zeros());
-        let slot = &mut self.head[hash as usize & (slots - 1)];
-        self.prev[at] = *slot;
-        *slot = at as u16;
+struct Chains<'a, const TAGGED: bool> {
+    prev: &'a [u16],
+}
+
+impl<const TAGGED: bool> Chains<'_, TAGGED> {
+    #[inline(always)]
+    fn previous(&self, i: usize) -> usize {
+        let link = self.prev[i];
+        usize::from(if TAGGED { link & !POSSIBLE } else { link })
     }
 
-    /// The longest and then nearest match among the first `limit` links. Every chain ends at
-    /// position 0, which links to itself. Extra visits there are harmless: if its first three
-    /// bytes match, it really is on the chain. So several links can go by between branches.
+    #[inline(always)]
+    fn miss(&self, at: usize) -> bool {
+        TAGGED && self.prev[at] & POSSIBLE == 0
+    }
+
+    /// Longest then nearest among the first `limit` links. Position zero links
+    /// to itself, so a second comparison there cannot change the winner.
+    #[inline(always)]
     fn find(&self, input: &[u8], at: usize, limit: usize) -> (usize, usize) {
-        const STEPS: usize = 2;
+        if self.miss(at) {
+            return (2, 0);
+        }
         let Some(&word) = input[at..].leading::<8>() else {
             return self.search(input, at, limit);
         };
         let word = u64::from_le_bytes(word);
         let (mut best, mut dist) = (2, 0);
-        let mut from = usize::from(self.prev[at]);
-        for _ in 0..limit / STEPS {
+        let mut from = self.previous(at);
+        if !TAGGED && from == 0 && (word ^ load_u64(input, 0)) & 0x00ff_ffff != 0 {
+            return (2, 0);
+        }
+        for _ in 0..limit / 2 {
             let mut last = 0;
-            for _ in 0..STEPS {
+            for _ in 0..2 {
                 let len = ((word ^ load_u64(input, from)).trailing_zeros() >> 3) as usize;
-                let back = at - from;
-                let better = (len > best) & (back <= WINDOW);
-                best = if better { len } else { best };
-                dist = if better { back } else { dist };
+                if len > best {
+                    best = len;
+                    dist = at - from;
+                }
                 last = from;
-                from = usize::from(self.prev[from]);
+                from = self.previous(from);
             }
-            if last == 0 {
+            if last == 0 || best == 8 {
                 break;
             }
         }
-        if best < 8 {
+        // Longer matches need extending. A prefix can also put the winner
+        // outside the window; search again with the distance limit in force.
+        if best < 8 && dist <= WINDOW {
             (best, dist)
         } else {
             self.search(input, at, limit)
         }
     }
 
-    /// `find` for matches of eight bytes or more, and near the end of the input.
+    /// Full search, also used where fewer than eight bytes remain.
     fn search(&self, input: &[u8], at: usize, limit: usize) -> (usize, usize) {
         let max = (input.len() - at).min(MAX_MATCH);
         let (mut best, mut dist) = (2, 0);
-        let mut from = usize::from(self.prev[at]);
+        let mut from = self.previous(at);
         for _ in 0..limit {
             let back = at - from;
             if back == 0 || back > WINDOW {
@@ -129,22 +147,19 @@ impl Chains<'_> {
             if from == 0 {
                 break;
             }
-            from = usize::from(self.prev[from]);
+            from = self.previous(from);
         }
         (best, dist)
     }
 }
 
-fn encode<const N: usize>(
+fn encode<const N: usize, const TAGGED: bool>(
     w: &mut BitWriter,
     out: &mut Vec<u8>,
     input: &[u8],
     start: usize,
-    mut chains: Chains<'_>,
+    chains: Chains<'_, TAGGED>,
 ) {
-    for pos in 0..start {
-        chains.insert(input, pos);
-    }
     let mut tokens = [0; N];
     let mut lit = [0; 286];
     let mut dist = [0; 30];
@@ -153,23 +168,26 @@ fn encode<const N: usize>(
     let mut at = start;
     let end = input.len() - 2;
     while at < end {
-        chains.insert(input, at);
         let (mut len, mut distance) = chains.find(input, at, 24);
         if len < 3 {
-            let b = input[at];
-            lit[usize::from(b)] += 1;
-            tokens[count] = u32::from(b);
-            count += 1;
+            let a = input[at];
+            lit[usize::from(a)] += 1;
             at += 1;
+            // The unlinked tail is zero, so the first tail byte can pair too.
+            tokens[count] = if chains.miss(at) {
+                let b = input[at];
+                lit[usize::from(b)] += 1;
+                at += 1;
+                pack_pair(u64::from(a), u64::from(b))
+            } else {
+                u32::from(a)
+            };
+            count += 1;
             continue;
         }
 
-        // The lookahead position stays linked even when we keep the first match.
-        let mut next = at + 1;
-        if next < end && len < 64 {
-            chains.insert(input, next);
-            let (more, nearer) = chains.find(input, next, 8);
-            next += 1;
+        if at + 1 < end && len < 64 {
+            let (more, nearer) = chains.find(input, at + 1, 8);
             if more > len + 1 || (more == len + 1 && nearer < distance) {
                 let b = input[at];
                 lit[usize::from(b)] += 1;
@@ -181,9 +199,6 @@ fn encode<const N: usize>(
             }
         }
         at += len;
-        for pos in next..end.min(at) {
-            chains.insert(input, pos);
-        }
         let symbol = distance_index(distance);
         lit[257 + usize::from(LEN_SYM[len])] += 1;
         dist[symbol] += 1;
