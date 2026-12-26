@@ -1,6 +1,6 @@
 # blood-deflate as a flate2 backend: measurements
 
-Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) has the same tables for version 0.1.1. [Changes in 0.1.1](#changes-in-011) and [Changes in 0.1.2](#changes-in-012) sum up what is different.
+Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) has the same tables for version 0.1.1. [Changes in 0.1.1](#changes-in-011), [Changes in 0.1.2](#changes-in-012) and [Changes in 0.2.0](#changes-in-020) sum up what is different.
 
 This compares blood-deflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
 
@@ -349,6 +349,15 @@ This is the decompression time of 0.1.2 divided by that of 0.1.1, so below 1.00 
 - **About 1% slower on the Ryzen** for inputs of 1000 bytes and more. Over the 12 builds on the EPYC there is no difference, so part of it may come from where the code lands in memory.
 - **4000 bytes with a reused decoder** take 1 to 2% longer on the Ryzen than in 0.1.0.
 
+## Changes in 0.2.0
+
+Version 0.2.0 reads and writes gzip. The code that searches for matches and the DEFLATE decoder are those of 0.1.2.
+
+- **Write gzip** with `gzip`, `Deflater::gzip` or `Encoder::gzip`. The header has no name or time, so the same input and level always give the same file.
+- **Read gzip** with `gzip::Decoder`, in pieces of any size. It checks the header, the checksum and the length. It reads one member at a time, so call `reset` before the next one in a file with several.
+- **Compress on several threads** with `Deflater::deflate_part`, which compresses one part of an input and can refer to the data before it. [wolf-zip](cli/README.md), a gzip program, is built on it and writes the same file with any number of threads.
+- **One more dependency:** `crc32fast`, for the gzip checksum.
+
 ## Safety
 
 | Engine | `unsafe` blocks | `unsafe` functions |
@@ -364,7 +373,7 @@ blood-deflate builds with Rust 1.67, the same minimum as flate2.
 
 ### Fuzzing
 
-`decode` compares results with C zlib, for whole inputs and for inputs in pieces. Its starting inputs include 130 streams from real files. `stream` compresses in random steps and decompresses again. `bytes` and `shapes` compress arbitrary and structured data, and both libdeflate and miniz_oxide must unpack the result. `reuse`, new in 0.1.1, decodes three streams through one decoder, some with a small zlib window, and each must decode as it would in a new decoder. A failure is a crash, a hang, running out of memory or a wrong result.
+`decode` compares results with C zlib, for whole inputs and for inputs in pieces. Its starting inputs include 130 streams from real files. `stream` compresses in random steps and decompresses again. `bytes` and `shapes` compress arbitrary and structured data, and both libdeflate and miniz_oxide must unpack the result. `reuse`, new in 0.1.1, decodes three streams through one decoder, some with a small zlib window, and each must decode as it would in a new decoder. `gzip`, new in 0.2.0, builds gzip files with random headers and parts, damages some of them, and decodes them whole and in pieces. Both must give the same data and the same verdict as C zlib. A failure is a crash, a hang, running out of memory or a wrong result.
 
 Version 0.1.0:
 
