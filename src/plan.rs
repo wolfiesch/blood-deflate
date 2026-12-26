@@ -75,14 +75,28 @@ pub(crate) fn deflate(
     scratch: &mut Scratch,
 ) {
     let n = data.len();
-    let effort = Effort::new(level, scratch.blood);
     let (mut links, size) = Links::new(n, scratch.blood, level == 9);
+    // Small entries rarely repay building a second chain. Keep level 9's narrow
+    // heads, but use level 8's single chain with a shorter search.
+    let (level, effort) = if level == 9 && !scratch.blood && n <= 65_536 {
+        let mut effort = Effort::new(8, false);
+        effort.depth = 2;
+        effort.cover = 8;
+        (8, effort)
+    } else {
+        (level, Effort::new(level, scratch.blood))
+    };
+    let adaptive = level == 9 && !scratch.blood;
+    let mut short_only = false;
+    // The short chain stays current. The long chain may lag until both are needed again.
+    let mut long_next = links.next;
     let chains = if level < 9 { 1 } else { 2 };
     let reuse = scratch.links.len() >= size * chains;
     let tables = sized(&mut scratch.links, size * chains);
     if reuse {
         for table in tables.chunks_exact_mut(size) {
-            table[..links.head_len].fill(0);
+            // A deferred chain can skip position zero, the target of empty heads.
+            table[..links.head_len + usize::from(adaptive)].fill(0);
         }
     }
     let (long, short) = tables.split_at_mut(size);
@@ -153,6 +167,7 @@ pub(crate) fn deflate(
                     return; // The stored run already wrote the final block.
                 }
                 links.next = end - WINDOW;
+                long_next = links.next;
             }
             from = end;
             at = end;
@@ -166,8 +181,22 @@ pub(crate) fn deflate(
             dear = reset || counts.are_dear(was_dear);
         }
         let keys = if dear { effort.dear } else { effort.cheap };
+        let start = if dear == was_dear {
+            links.next
+        } else {
+            // Both chains must rebuild with the new keys, even if one is deferred.
+            long_next = from.saturating_sub(WINDOW);
+            long_next
+        };
         if let Some(end) = run {
             let to = end.min(n - 8);
+            if adaptive && end < n {
+                // Linking the run's tail advances both cursors. Keep any unlinked
+                // dictionary or deferred history still reachable after the run.
+                let oldest = end.saturating_sub(WINDOW);
+                links.add([&mut *long], data, long_next.max(oldest), from, [keys[0]]);
+                links.add([&mut *short], data, start.max(oldest), from, [keys[1]]);
+            }
             if from == 0 {
                 for table in [&mut *long, &mut *short] {
                     if let Some(first) = table.get_mut(links.head_len) {
@@ -176,6 +205,7 @@ pub(crate) fn deflate(
                 }
             }
             link(&mut links, [long, short], data, to - 16, to, keys);
+            long_next = links.next;
             output.repeat(at, end, data[from]);
             from = end;
             at = end;
@@ -184,12 +214,16 @@ pub(crate) fn deflate(
             let len = left.min(row_left);
             let end = from + len;
             let to = end.min(n - 8);
-            let start = if dear == was_dear {
-                links.next
+            if short_only {
+                links.add([&mut *short], data, start, to, [keys[1]]);
             } else {
-                from.saturating_sub(WINDOW)
-            };
-            link(&mut links, [long, short], data, start, to, keys);
+                if adaptive && long_next < start {
+                    let begin = long_next.max(from.saturating_sub(WINDOW));
+                    links.add([&mut *long], data, begin, start, [keys[0]]);
+                }
+                link(&mut links, [long, short], data, start, to, keys);
+                long_next = links.next;
+            }
             if to < end {
                 let base = links.head_len + (from & links.mask);
                 for table in [&mut *long, &mut *short] {
@@ -210,20 +244,26 @@ pub(crate) fn deflate(
             if planned {
                 let leads = &mut output.slab[cap..rows];
                 counts.price(table);
-                let earlier = &links.earlier(long)[..=links.mask];
+                let primary = if short_only { &*short } else { &*long };
+                let earlier = &links.earlier(primary)[..=links.mask];
+                let depth = if short_only { 4 } else { effort.depth };
                 let search = Search {
                     win,
                     from,
                     earlier,
-                    depth: links_depth(earlier, links.mask, from, end, effort.depth),
+                    depth: links_depth(earlier, links.mask, from, end, depth),
                     cover: effort.cover,
                 };
                 match level {
+                    9 if short_only => search.run::<8, 1>(len, [short_row], leads, table, steps),
                     7 | 8 => search.run::<8, 1>(len, [long_row], leads, table, steps),
                     9 => search.run::<8, 2>(len, [long_row, short_row], leads, table, steps),
                     _ => search.run::<4, 2>(len, [long_row, short_row], leads, table, steps),
                 }
             }
+            // Prices are in 256ths of a bit. Below two bits per byte, try the
+            // short chain alone on the next part; unplanned parts restore both.
+            short_only = adaptive && planned && (table[PLAN_COSTS] >> 32) < 512 * len as u64;
             at = output.part(from, at, end, planned.then_some(&*steps), direct);
             incompressible = if planned { 0 } else { incompressible + 1 };
             from = end;
