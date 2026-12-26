@@ -1,6 +1,6 @@
 # blood-deflate as a flate2 backend: measurements
 
-Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) has the same tables for version 0.1.1. [Changes in 0.1.1](#changes-in-011) and [Changes in 0.1.2](#changes-in-012) sum up what is different.
+Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) and [EVIDENCE-0.1.2.md](EVIDENCE-0.1.2.md) have the same tables for versions 0.1.1 and 0.1.2. [Changes in 0.1.1](#changes-in-011) and [Changes in 0.1.2](#changes-in-012) sum up what is different.
 
 This compares blood-deflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
 
@@ -330,24 +330,43 @@ This is the compression speed at level 6 relative to sirocco, for pieces of the 
 
 ## Changes in 0.1.2
 
-Version 0.1.2 decompresses very short streams faster, and some streams that arrive in small pieces. Compression does not change.
+Version 0.1.2 decompresses whole files faster: the Silesia files take 9% less time on the Ryzen and 8% less on the M1. Very short streams with fixed codes are faster too. Short streams with dynamic codes take about as long as before. Compression changes only at level 9, which is faster and writes slightly larger output: 0.29% more for `silesia.tar` in blocks of 512 KiB. The other levels write the same bytes as before. [EVIDENCE-0.1.2.md](EVIDENCE-0.1.2.md) repeats all measurements with it.
 
-This is the decompression time of 0.1.2 divided by that of 0.1.1, so below 1.00 means 0.1.2 is faster. Each range covers streams from libdeflate and flate2, with new and reused decoders. The Ryzen column is one build, run seven times. The EPYC column is the median of 12 builds that place the code differently in memory, on a server that was also running other work.
+This is the decompression time of 0.1.2 divided by that of 0.1.1, so below 1.00 means 0.1.2 is faster. Ranges for short streams cover streams from libdeflate and flate2, with new and reused decoders. "Repeated" means the same 20 streams over and over, which lets the processor learn them; the other rows decode many different streams once. The test for short streams favours whichever version runs second, so their numbers are divided by the result of comparing 0.1.1 with itself in the same way. The 256-byte rows for fixed codes and stored blocks use pieces of the Silesia file `sao`. The Ryzen numbers are medians over builds that place the code differently in memory: ten builds for each row.
 
-| Input | Ryzen 9 9950X3D | EPYC 9354P |
+| Input | Ryzen 9 9950X3D | Apple M1 |
 |---|---:|---:|
-| 30 bytes, fixed codes | 0.92 to 0.93 | 0.91 to 0.97 |
-| 100 bytes, fixed codes | 0.96 | 0.94 to 0.97 |
-| 100 bytes, dynamic codes | 0.99 to 1.03 | 0.97 to 1.01 |
-| 300 bytes, fixed codes | 0.98 to 1.03 | 0.97 to 0.99 |
-| 300 bytes, dynamic codes | 1.00 to 1.02 | 0.99 to 1.01 |
-| 1000 bytes, dynamic codes | 1.01 | 0.98 to 1.05 |
-| 4000 bytes, dynamic codes | 1.01 | 1.00 |
-| Silesia files, whole | 1.01 | 1.00 |
+| 30 bytes, fixed codes | 0.93 to 0.94 | 0.83 |
+| 30 bytes, fixed codes, repeated | 0.95 | 0.79 |
+| 100 bytes, fixed codes | 0.96 | 0.96 |
+| 100 bytes, fixed codes, repeated | 0.97 | 0.94 |
+| 100 bytes, dynamic codes | 0.99 to 1.00 | 0.99 to 1.00 |
+| 100 bytes, dynamic codes, repeated | 1.00 | 0.97 |
+| 256 bytes, fixed codes | 0.98 to 0.99 | 0.98 to 0.99 |
+| 256 bytes, fixed codes, repeated | 0.99 | 0.97 |
+| 256 bytes, stored blocks | 0.98 to 1.02 | 1.05 to 1.09 |
+| 256 bytes, stored blocks, repeated | 1.00 | 1.04 to 1.05 |
+| 300 bytes, fixed codes | 0.98 to 0.99 | 0.99 |
+| 300 bytes, fixed codes, repeated | 0.98 | 0.97 |
+| 300 bytes, dynamic codes | 0.99 to 1.00 | 1.00 |
+| 300 bytes, dynamic codes, repeated | 1.01 | 0.98 to 0.99 |
+| 1000 bytes, dynamic codes | 1.00 | 1.00 |
+| 1000 bytes, dynamic codes, repeated | 1.00 | 0.99 to 1.00 |
+| 4000 bytes, dynamic codes | 1.00 | 1.00 |
+| 4000 bytes, dynamic codes, repeated | 1.00 | 1.00 |
+| Silesia files, 256 bytes, average | 0.98 | 0.99 |
+| Silesia files, 1 KiB, average | 0.99 | 0.99 |
+| Silesia files, 16 KiB, average | 0.98 to 0.99 | 0.98 |
+| Silesia files, 64 KiB, average | 0.93 to 0.94 | 0.93 to 0.94 |
+| Silesia files, 256 KiB, average | 0.91 | 0.92 |
+| Silesia files, whole, average | 0.91 | 0.92 |
+| Silesia files, whole, each file | 0.84 to 0.94 | 0.86 to 0.95 |
 
-- **Small pieces.** In streams that alternate 64 KiB of fixed blocks with 16 KiB of dynamic ones, fed in pieces of 512 to 4096 bytes, `dickens` takes 12 to 13% less time on the Ryzen and `ooffice` 1 to 2% less.
-- **About 1% slower on the Ryzen** for inputs of 1000 bytes and more. Over the 12 builds on the EPYC there is no difference, so part of it may come from where the code lands in memory.
-- **4000 bytes with a reused decoder** take 1 to 2% longer on the Ryzen than in 0.1.0.
+- **Level 9.** Over the 60 PNG and .crate files, compression runs at 1.10 times the speed of 0.1.1 on the M1 and 1.07 times on the Ryzen, on average. The 24 ZIP files are left out, because their benchmark uses a newer version of the `zip` crate than for 0.1.1. Over all 84 files, the output is 0.30% larger in total, and at most 2.42% larger for a single file.
+- **Slower on the M1: 256-byte inputs that barely compress.** Pieces of the Silesia file `sao` that are stored without compression take 4 to 9% longer in a test of the decoder alone, about 1 to 2 ns per piece. The full benchmark does not show it.
+- **Slower on the Ryzen in the full benchmark: 256 bytes to 1 KiB.** Decompressing pieces of 256 and 1024 bytes takes 2.3% longer than with 0.1.1, on average over the 12 Silesia files. In the test of the decoder alone, averaged over ten placements of the code in memory, it takes 2.2% less time at 256 bytes and 0.9% less at 1 KiB.
+- **Not fixed: inputs of about 64 KiB with a new compressor for each, on the M1.** At level 6, compressing them takes up to 1.5 times as long in some processes as with a reused compressor, because macOS spends extra time on the memory of each new compressor. Reusing one compressor avoided this in every run of our test. Version 0.1.1 has it too: of 20 starts, 14 were slow for `nci` and 18 for `mr`, against 12 and 17 with 0.1.2. A start counts as slow if it takes more than 1.15 times as long as with the reused compressor.
+- **Small pieces.** In streams that alternate 64 KiB of fixed blocks with 16 KiB of dynamic ones, fed in pieces of 512 to 4096 bytes, `dickens` takes 13 to 14% less time on the Ryzen, and `ooffice` 1 to 3% less. Over all the block mixes measured, pieces of 512 to 16384 bytes take 4.2% less time on average, and none of them takes longer than before.
 
 ## Safety
 
@@ -386,3 +405,17 @@ Version 0.1.1, on x86-64. Hours are added up over parallel fuzzing processes:
 | shapes | 4.0 | 815,636 | 0 |
 
 Each target also ran for 35 minutes on an Apple M5, with no failures.
+
+Version 0.1.2, on x86-64, counted the same way. The commit is the one the fuzzing programs were built from:
+
+| Target | Commit | Hours | Inputs | Failures |
+|---|---|---|---|---|
+| decode | 7231530 | 6.0 | 7,348,265 | 0 |
+| reuse | 7231530 | 6.0 | 1,566,760 | 0 |
+| stream | 7231530 | 6.0 | 1,672,082 | 0 |
+| bytes | 806b671 | 4.2 | 12,336,629 | 0 |
+| shapes | 806b671 | 4.1 | 1,319,690 | 0 |
+| bytes, level 9 only | 806b671 | 3.7 | 8,379,061 | 0 |
+| shapes, level 9 only | 806b671 | 3.5 | 753,205 | 0 |
+
+The library code in 7231530 is that of the release. 806b671 has the same compressor, but an earlier version of the decompressor. On ARM, `decode`, `reuse` and `stream` also ran for 35 minutes each on an Apple M1, built from 7231530. Every target ran for 35 minutes on an Apple M4, built from 5af6622, which has the same compressor and a slightly earlier decompressor. None of these runs failed.
