@@ -86,7 +86,7 @@ fn load_zip(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
         }
         let mut data = Vec::new();
         file.read_to_end(&mut data)?;
-        members.push((file.name().to_owned(), data));
+        members.push((file.name()?.into_owned(), data));
     }
     Ok(members)
 }

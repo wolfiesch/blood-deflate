@@ -32,8 +32,7 @@ pub(crate) fn deflate(
     let n = data.len();
     let marks = (n / apart + 4).min(marks);
     let size = n.min(2 * WINDOW);
-    let (mut long, len) = Links::new(size, 0, scratch.blood);
-    let (mut short, _) = Links::new(size, 0, scratch.blood);
+    let (mut links, len) = Links::new(size, scratch.blood, false);
     // Separate buffers, and no spare tokens, keep each one within 32 KiB for inputs up to 4 KiB.
     // macOS can take far longer to allocate anything larger. Longer inputs share one buffer:
     // glibc returns two halves to the system each time they are freed, and must fault them back in.
@@ -74,17 +73,22 @@ pub(crate) fn deflate(
         }
         let (least, key) = if dear { (3, 5) } else { (4, 7) };
         let ahead = (stop + MAX_MATCH).min(n - 8);
-        long.add(long_links, data, linked, ahead, key);
-        short.add(short_links, data, linked, ahead, least);
+        links.add(
+            [&mut *long_links, &mut *short_links],
+            data,
+            linked,
+            ahead,
+            [key, least],
+        );
         linked = ahead;
-        let earlier = long.earlier(long_links);
+        let earlier = links.earlier(long_links);
         let search = Search {
             least: least as usize,
             overlap: (key - 2) as usize,
-            depth: links_depth(earlier, long.mask, at, stop, base_depth),
+            depth: links_depth(earlier, links.mask, at, stop, base_depth),
         };
-        let chains = [earlier, short.earlier(short_links)];
-        at = match long.mask + 1 {
+        let chains = [earlier, links.earlier(short_links)];
+        at = match links.mask + 1 {
             4_096 => search.stretch::<4_096>(chains, data, at, stop, slab, &mut ts),
             16_384 => search.stretch::<16_384>(chains, data, at, stop, slab, &mut ts),
             32_768 => search.stretch::<32_768>(chains, data, at, stop, slab, &mut ts),

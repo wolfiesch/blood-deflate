@@ -46,11 +46,13 @@ struct Effort {
 }
 
 impl Effort {
-    fn new(level: u8) -> Self {
+    fn new(level: u8, blood: bool) -> Self {
         let (dear, cheap, depth, cover) = match level {
             7 => ([3, 0], [5, 0], 0, 8),
             8 => ([3, 0], [5, 0], 4, 16),
-            9 => ([5, 3], [6, 4], 4, 16),
+            // Blood tries two more links and covers more lengths: slower, and at most 0.6% smaller.
+            9 if blood => ([5, 3], [6, 4], 4, 16),
+            9 => ([5, 3], [6, 4], 2, 8),
             _ => ([4, 3], [6, 4], 8, 32),
         };
         let (apart, max_marks) = if level == 10 { (512, 132) } else { (1_024, 68) };
@@ -73,25 +75,24 @@ pub(crate) fn deflate(
     scratch: &mut Scratch,
 ) {
     let n = data.len();
-    let effort = Effort::new(level);
-    let (long, size) = Links::new(n, 0, scratch.blood);
-    let mut chains = [long, Links::new(n, size, scratch.blood).0];
-    let chains = &mut chains[..if level < 9 { 1 } else { 2 }];
-    let need = size * chains.len();
-    let reuse = scratch.links.len() >= need;
-    let links = sized(&mut scratch.links, need);
+    let effort = Effort::new(level, scratch.blood);
+    let (mut links, size) = Links::new(n, scratch.blood, level == 9);
+    let chains = if level < 9 { 1 } else { 2 };
+    let reuse = scratch.links.len() >= size * chains;
+    let tables = sized(&mut scratch.links, size * chains);
     if reuse {
-        for chain in chains.iter() {
-            links[chain.head_off..chain.earlier_off].fill(0);
+        for table in tables.chunks_exact_mut(size) {
+            table[..links.head_len].fill(0);
         }
     }
+    let (long, short) = tables.split_at_mut(size);
     let cap = if n <= LINK_PART {
         n + 16
     } else {
         n.min(61 * ENC_STRETCH) + 2 * ENC_STRETCH
     };
     let marks = (n / effort.apart + 4).min(effort.max_marks);
-    let rows = cap + chains.len() * 2 * LINK_PART;
+    let rows = cap + chains * 2 * LINK_PART;
     let slab = sized(&mut scratch.slab, rows + marks * SYM_STRIDE);
     slab[rows..rows + SYM_STRIDE].fill(0);
     let mut output = Output {
@@ -151,9 +152,7 @@ pub(crate) fn deflate(
                     scratch.window_dirty = dirty;
                     return; // The stored run already wrote the final block.
                 }
-                for chain in chains.iter_mut() {
-                    chain.next = end - WINDOW;
-                }
+                links.next = end - WINDOW;
             }
             from = end;
             at = end;
@@ -169,12 +168,14 @@ pub(crate) fn deflate(
         let keys = if dear { effort.dear } else { effort.cheap };
         if let Some(end) = run {
             let to = end.min(n - 8);
-            for (chain, key) in chains.iter_mut().zip(keys) {
-                if from == 0 {
-                    links[chain.earlier_off] = 0;
+            if from == 0 {
+                for table in [&mut *long, &mut *short] {
+                    if let Some(first) = table.get_mut(links.head_len) {
+                        *first = 0;
+                    }
                 }
-                chain.add(links, data, to - 16, to, key);
             }
+            link(&mut links, [long, short], data, to - 16, to, keys);
             output.repeat(at, end, data[from]);
             from = end;
             at = end;
@@ -183,36 +184,38 @@ pub(crate) fn deflate(
             let len = left.min(row_left);
             let end = from + len;
             let to = end.min(n - 8);
-            for (chain, key) in chains.iter_mut().zip(keys) {
-                let start = if dear == was_dear {
-                    chain.next
-                } else {
-                    from.saturating_sub(WINDOW)
-                };
-                chain.add(links, data, start, to, key);
-                if to < end {
-                    let base = chain.earlier_off + (from & chain.mask);
-                    links[base + (to - from)..base + len].fill(0);
+            let start = if dear == was_dear {
+                links.next
+            } else {
+                from.saturating_sub(WINDOW)
+            };
+            link(&mut links, [long, short], data, start, to, keys);
+            if to < end {
+                let base = links.head_len + (from & links.mask);
+                for table in [&mut *long, &mut *short] {
+                    if !table.is_empty() {
+                        table[base + (to - from)..base + len].fill(0);
+                    }
                 }
             }
             let (win, direct) = window(data, from, copy, &mut dirty);
-            let row = |chain: &Links| {
-                chain.earlier(links)[from & chain.mask..]
+            let row = |table| {
+                links.earlier(table)[from & links.mask..]
                     .leading::<LINK_PART>()
                     .unwrap()
             };
-            let planned = len < LINK_PART || has_matches(win, from, row(chains.last().unwrap()));
+            let long_row = row(&*long);
+            let short_row = if chains == 1 { long_row } else { row(&*short) };
+            let planned = len < LINK_PART || has_matches(win, from, short_row);
             if planned {
                 let leads = &mut output.slab[cap..rows];
-                let long_row = row(&chains[0]);
-                let short_row = row(chains.last().unwrap());
                 counts.price(table);
-                let earlier = &long.earlier(links)[..=long.mask];
+                let earlier = &links.earlier(long)[..=links.mask];
                 let search = Search {
                     win,
                     from,
                     earlier,
-                    depth: links_depth(earlier, long.mask, from, end, effort.depth),
+                    depth: links_depth(earlier, links.mask, from, end, effort.depth),
                     cover: effort.cover,
                 };
                 match level {
@@ -233,6 +236,22 @@ pub(crate) fn deflate(
         .stream
         .finish(output.slab, output.w, output.out, data);
     scratch.window_dirty = dirty;
+}
+
+/// Levels 7 and 8 have no short chain, and pass an empty table for it.
+fn link(
+    links: &mut Links,
+    [long, short]: [&mut [u16]; 2],
+    data: &[u8],
+    from: usize,
+    to: usize,
+    [key, least]: [u32; 2],
+) {
+    if short.is_empty() {
+        links.add([long], data, from, to, [key]);
+    } else {
+        links.add([long, short], data, from, to, [key, least]);
+    }
 }
 
 /// Borrow the input directly in the interior; near the edges copy only actual input bytes.
