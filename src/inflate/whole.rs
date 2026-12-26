@@ -1,13 +1,26 @@
 // One lookup for up to two literals or a whole short match. The entries and the
 // loop follow libdeflate's decompress_template.h, Copyright 2016 Eric Biggers,
 // MIT, see THIRD-PARTY-NOTICES.md.
-use super::history::{copy_roomy, Run, LONGEST, ROOM, SLACK};
+use super::history::{copy_roomy, Run, LONGEST, ROOM, SLACK, WINDOW};
 use super::huffman::{following, Bits, Order, Tables};
 use super::huffman::{DISTANCES, END, LITERAL, LITERALS, SPECIAL};
 use super::{rarely, Error, Span, State};
 
-const ROOT: u32 = 11;
+/// The most bits looked up at once.
+const ROOT: usize = 12;
 const SIZE: usize = 1 << ROOT;
+
+/// How many bits to look up at once if matches of up to `most` bytes are whole
+/// steps. A larger table takes longer to build and more of the cache. It pays
+/// off where it turns many more matches into whole steps, which are mostly the
+/// blocks with many long ones.
+const fn root(most: usize) -> usize {
+    if most == LONG {
+        ROOT
+    } else {
+        ROOT - 1
+    }
+}
 
 /// Totals from here on are not whole steps. It is a multiple of 64, so shifts
 /// ignore it.
@@ -37,21 +50,26 @@ pub(crate) struct Steps {
     long: bool,
 }
 
-/// Written as one little-endian word, but read field by field, which takes
-/// fewer instructions than taking a word apart:
-///   bytes 0 and 1  the literals, or a mask for the extra bits
-///   bytes 2 and 3  base of the distance, or of the length if only that is known
-///   byte 4         where the extra bits are
-///   byte 5         how many literals
-///   byte 6         how much output the step makes
+/// Made from one word, but read field by field, which takes fewer instructions
+/// than taking a word apart. From the low end:
+///   16 bits  the literals, or a mask for the extra bits
+///   16 bits  base of the distance from before any literals, or base of the
+///            length if only that is known
+///    8 bits  where the extra bits are
+///    8 bits  how many literals
+///    8 bits  how much output the step makes
 #[derive(Clone, Copy)]
-struct Step([u8; 8]);
+struct Step([u16; 4]);
 
 impl Step {
+    fn new(word: u64) -> Self {
+        Self([0, 16, 32, 48].map(|low| (word >> low) as u16))
+    }
+
     /// Without the literals.
     const fn literals(count: u64) -> u64 {
         // The top bit of the input decides between `AWAY` and one more.
-        AWAY << 16 | 63 << 32 | count << 40 | count << 48
+        (AWAY - count) << 16 | 63 << 32 | count << 40 | count << 48
     }
 
     /// The number that `entry`, looked up `skipped` bits into the input, codes.
@@ -60,46 +78,43 @@ impl Step {
         let mask = (1u64 << ((entry & 0xff) - width)) - 1;
         let base = u64::from(entry >> 16);
         let shift = u64::from(skipped + width);
-        Self((mask | base << 16 | shift << 32 | (made as u64) << 48).to_le_bytes())
+        Self::new(mask | base << 16 | shift << 32 | (made as u64) << 48)
     }
 
     #[inline(always)]
     fn low(&self) -> u16 {
-        u16::from_le_bytes([self.0[0], self.0[1]])
+        self.0[0]
     }
 
     #[inline(always)]
     fn value(&self, word: u64) -> usize {
-        let extra = word.wrapping_shr(self.0[4].into()) as u16 & self.low();
-        usize::from(u16::from_le_bytes([self.0[2], self.0[3]])) + usize::from(extra)
+        let extra = word.wrapping_shr(self.0[2].into()) as u16 & self.low();
+        usize::from(self.0[1]) + usize::from(extra)
     }
 
     #[inline(always)]
     fn count(&self) -> usize {
-        self.0[5].into()
+        (self.0[2] >> 8).into()
     }
 
     #[inline(always)]
     fn made(&self) -> usize {
-        self.0[6].into()
+        (self.0[3] as u8).into()
     }
 }
 
 impl Steps {
     pub(crate) const EMPTY: Self = Self {
         totals: [SPLIT; SIZE],
-        entries: [Step([0; 8]); SIZE],
+        entries: [Step([0; 4]); SIZE],
         long: false,
     };
 
+    /// Where the next bits are looked up, and the total there.
     #[inline(always)]
-    fn total(&self, word: u64) -> u32 {
-        self.totals[word as usize & (SIZE - 1)].into()
-    }
-
-    #[inline(always)]
-    fn step(&self, word: u64) -> &Step {
-        &self.entries[word as usize & (SIZE - 1)]
+    fn next<const MOST: usize>(&self, word: u64) -> (usize, u32) {
+        let index = word as usize & ((1 << root(MOST)) - 1);
+        (index, self.totals[index].into())
     }
 
     /// Combine the codes that `tables` were last built from, `lit` being the
@@ -112,10 +127,11 @@ impl Steps {
         let often: u32 = widths.map(|&width| 1 << (15 - width)).sum();
         self.long = often >= 1 << (15 - 5);
         let longest = if self.long { LONG } else { SHORT };
+        let root = root(longest);
         let mut distances = Group::<32>::EMPTY;
         let near = ..2 * window.ilog2() as usize;
         let mut codes = Codes::new(&tables.dist_order);
-        for width in 1..=ROOT as usize {
+        for width in 1..=root {
             for (code, symbol) in codes.next(width) {
                 if near.contains(&symbol) {
                     distances.add(code, symbol);
@@ -132,8 +148,8 @@ impl Steps {
         // Double the table for each width, then write what has that width. So
         // every distinct entry is written once and then replicated in bulk.
         self.totals[0] = SPLIT;
-        self.entries[0] = Step([0; 8]);
-        for width in 1..=ROOT as usize {
+        self.entries[0] = Step([0; 4]);
+        for width in 1..=root {
             let half = 1 << (width - 1);
             self.totals.copy_within(..half, half);
             self.entries.copy_within(..half, half);
@@ -141,7 +157,7 @@ impl Steps {
                 if symbol < 256 {
                     literals.add(code, symbol);
                     let step = Step::literals(1) | symbol as u64;
-                    self.set(code, width as u8, Step(step.to_le_bytes()));
+                    self.set(code, width as u8, Step::new(step));
                     continue;
                 }
                 // The end of the block stays with `tables`, as do the invalid
@@ -171,7 +187,7 @@ impl Steps {
                         for &(high, next) in seconds {
                             let code = usize::from(low) | usize::from(high) << first;
                             let step = step | u64::from(next) << 8;
-                            self.set(code, width as u8, Step(step.to_le_bytes()));
+                            self.set(code, width as u8, Step::new(step));
                         }
                     }
                 } else {
@@ -180,7 +196,7 @@ impl Steps {
                         for &(low, byte) in firsts {
                             let code = usize::from(low) | usize::from(high) << first;
                             let step = step | u64::from(byte);
-                            self.set(code, width as u8, Step(step.to_le_bytes()));
+                            self.set(code, width as u8, Step::new(step));
                         }
                     }
                 }
@@ -245,14 +261,14 @@ struct Group<const N: usize> {
     codes: [(u16, u8); N],
     used: usize,
     /// Where the codes of each width end.
-    ends: [usize; ROOT as usize + 1],
+    ends: [usize; ROOT + 1],
 }
 
 impl<const N: usize> Group<N> {
     const EMPTY: Self = Self {
         codes: [(0, 0); N],
         used: 0,
-        ends: [0; ROOT as usize + 1],
+        ends: [0; ROOT + 1],
     };
 
     #[inline(always)]
@@ -269,15 +285,30 @@ impl<const N: usize> Group<N> {
 /// Like `codes`, for `steps` built from `tables`. Needs `BEFORE` bytes of output
 /// before `span.at`, and returns at once without them.
 pub(super) fn codes(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
-    if steps.long {
-        codes_copying::<LONG>(span, tables, steps);
+    let copying = if steps.long {
+        [codes_copying::<LONG, false>, codes_copying::<LONG, true>]
     } else {
-        codes_copying::<SHORT>(span, tables, steps);
+        [codes_copying::<SHORT, false>, codes_copying::<SHORT, true>]
+    };
+    if span.at < WINDOW {
+        let limit = span.limit;
+        span.limit = limit.min(WINDOW);
+        copying[0](span, tables, steps);
+        span.limit = limit;
+    }
+    if span.at >= WINDOW && matches!(span.next, Ok(State::Codes)) {
+        copying[1](span, tables, steps);
     }
 }
 
+/// `FAR` needs `WINDOW` bytes of output before `span.at`. No distance is
+/// greater, so whole steps don't have to check theirs.
 #[inline(never)]
-fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, steps: &Steps) {
+fn codes_copying<const MOST: usize, const FAR: bool>(
+    span: &mut Span<'_, '_>,
+    tables: &Tables,
+    steps: &Steps,
+) {
     // Locals stay in registers.
     let (mut bits, mut rest, mut at) = (span.bits, span.input, span.at);
     // As in the other loop, start a step only before the limit.
@@ -289,8 +320,11 @@ fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, st
     if rest.len() < 16 || at > end || at < BEFORE {
         return;
     }
+    // Where the copy of a second whole step may start, if the first began at
+    // `end`. What it made fits a byte.
+    let last = end + usize::from(u8::MAX);
     bits.fill(&mut rest);
-    let mut total = steps.total(bits.word);
+    let (mut index, mut total) = steps.next::<MOST>(bits.word);
     let mut run = Run::default();
     // At the top, `total` is for the unread bits and at least 56 are held.
     span.next = loop {
@@ -299,26 +333,35 @@ fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, st
         }
         // Whole steps take at most 25 bits, so two leave enough for a lookup.
         if total < SPLIT_TOTAL {
+            // One check of `at` covers both steps: `made` and `count` are bytes,
+            // so whatever they are, `ROOM` holds what the steps write.
+            let mut made = 0;
             macro_rules! whole {
                 () => {
-                    if at > end {
-                        break Ok(State::Codes);
-                    }
                     let word = bits.word;
+                    let step = &steps.entries[index];
                     bits.consume(total);
-                    total = steps.total(bits.word);
-                    let step = steps.step(word);
+                    (index, total) = steps.next::<MOST>(bits.word);
                     // Copy over the literals or after them, every time, to avoid
-                    // a branch that is hard to predict. A copy starts before
-                    // `at`, so only too great a distance, which wraps around,
-                    // is past `end`.
+                    // a branch that is hard to predict.
                     let (count, distance) = (step.count(), step.value(word));
-                    let from = (at + count).wrapping_sub(distance);
-                    if from > end {
-                        break Err(Error::Malformed);
-                    }
+                    let copied = if FAR {
+                        // `WINDOW - distance`, in a form that shows the compiler
+                        // that the copy starts in the window.
+                        let from = made + (distance.wrapping_neg() & (WINDOW - 1));
+                        &out[at - WINDOW..at + ROOM][..WINDOW + ROOM][from..from + MOST]
+                    } else {
+                        // Only too great a distance, which wraps around, is
+                        // past `last`.
+                        let from = (at + made).wrapping_sub(distance);
+                        if from > last {
+                            // Keep what the step before this one made.
+                            at += made;
+                            break Err(Error::Malformed);
+                        }
+                        &out[from..from + MOST]
+                    };
                     // The compiler would pass 16 bytes at once through memory.
-                    let copied = &out[from..from + MOST];
                     let first = u64::from_le_bytes(array(&copied[..8]));
                     let second = u64::from_le_bytes(array(&copied[8..16]));
                     // Read before the writes below, which may overlap it.
@@ -326,8 +369,7 @@ fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, st
                         let third = u64::from_le_bytes(array(&copied[16..24]));
                         (third, u64::from_le_bytes(array(&copied[24..32])))
                     });
-                    // Room for any `count`, so this is the only other check.
-                    let to = &mut out[at..at + ROOM];
+                    let to = &mut out[at..at + ROOM][made..];
                     to[..2].copy_from_slice(&step.low().to_le_bytes());
                     to[count..count + 8].copy_from_slice(&first.to_le_bytes());
                     to[count + 8..count + 16].copy_from_slice(&second.to_le_bytes());
@@ -335,13 +377,14 @@ fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, st
                         to[count + 16..count + 24].copy_from_slice(&third.to_le_bytes());
                         to[count + 24..count + 32].copy_from_slice(&fourth.to_le_bytes());
                     }
-                    at += step.made();
+                    made += step.made();
                 };
             }
             whole!();
             if total < SPLIT_TOTAL {
                 whole!();
             }
+            at += made;
             bits.fill(&mut rest);
             continue;
         }
@@ -353,7 +396,7 @@ fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, st
             if entry & LITERAL != 0 {
                 out[at] = (entry >> 16) as u8;
                 at += 1;
-                total = steps.total(bits.word);
+                (index, total) = steps.next::<MOST>(bits.word);
                 bits.fill(&mut rest);
                 continue;
             }
@@ -366,7 +409,7 @@ fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, st
             Bits::value_in(word, entry)
         } else {
             bits.consume(total - SPLIT_TOTAL);
-            steps.step(word).value(word)
+            steps.entries[index].value(word)
         };
         // Of 64 bits, a length takes at most 20 and a distance 28. That leaves
         // enough for the next lookup.
@@ -380,7 +423,7 @@ fn codes_copying<const MOST: usize>(span: &mut Span<'_, '_>, tables: &Tables, st
         }
         let word = bits.word;
         bits.consume(entry);
-        total = steps.total(bits.word);
+        (index, total) = steps.next::<MOST>(bits.word);
         let distance = Bits::value_in(word, entry);
         let from = at.wrapping_sub(distance);
         if from > end {

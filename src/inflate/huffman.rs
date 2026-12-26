@@ -375,21 +375,31 @@ impl Bits {
             *input = &input[(!self.count >> 3 & 7) as usize..];
             self.count |= 56;
         } else {
-            self.fill_slowly(input);
+            (*self, *input) = self.filled_from_last(input);
         }
     }
 
-    #[cold]
-    fn fill_slowly(&mut self, input: &mut &[u8]) {
-        self.count = self.held();
-        while self.count < 56 {
-            let Some((&byte, rest)) = input.split_first() else {
-                return;
-            };
-            *input = rest;
-            self.word |= u64::from(byte) << self.count;
-            self.count += 8;
-        }
+    /// `fill` from fewer than 8 bytes. Takes and returns values, so that callers
+    /// can keep theirs in registers.
+    #[inline]
+    fn filled_from_last(self, input: &[u8]) -> (Self, &[u8]) {
+        let (count, len) = (self.held(), input.len());
+        // The loads may overlap, where they agree.
+        let next = if len >= 4 {
+            let load = |at| u32::from_le_bytes(input[at..at + 4].try_into().expect("length is 4"));
+            u64::from(load(0)) | u64::from(load(len - 4)) << ((len - 4) * 8)
+        } else if len > 0 {
+            let load = |at: usize| u64::from(input[at]) << (at * 8);
+            load(0) | load(len / 2) | load(len - 1)
+        } else {
+            0
+        };
+        let taken = len.min((63 - count as usize) / 8);
+        let bits = Self {
+            word: self.word | next << count,
+            count: count + taken as u32 * 8,
+        };
+        (bits, &input[taken..])
     }
 
     /// Drop the bits an entry covers.
@@ -431,6 +441,7 @@ impl Bits {
     /// The next entry, not consumed, once its code and extra bits are all held.
     /// Missing bits read as zero. That finds the right entry or one too wide,
     /// because no code is a prefix of another.
+    #[inline]
     pub(crate) fn entry<const ROOT: u32, const SIZE: usize>(
         &mut self,
         input: &mut &[u8],

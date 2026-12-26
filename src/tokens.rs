@@ -335,8 +335,17 @@ impl Counts {
     pub(crate) fn new(data: &[u8]) -> Self {
         let head = &data[..data.len().min(LINK_PART)];
         let mut lately = [8; SYM_STRIDE];
-        for &byte in head {
-            lately[usize::from(byte)] += 2;
+        // Equal bytes close together would wait on one counter, so neighbours use different ones.
+        let mut lanes = [[0u16; 256]; 4];
+        for bytes in head.chunks(4) {
+            for (lane, &byte) in lanes.iter_mut().zip(bytes) {
+                lane[usize::from(byte)] += 2;
+            }
+        }
+        for lane in &lanes {
+            for (count, &more) in lately.iter_mut().zip(lane) {
+                *count += u32::from(more);
+            }
         }
         seed_matches(&mut lately, head.len() + 1_024);
         Self {

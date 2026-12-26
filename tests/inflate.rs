@@ -73,6 +73,29 @@ fn miniz_arbitrary_splits_and_single_byte_buffers() {
 }
 
 #[test]
+fn far_matches_decode_in_pieces_of_any_size() {
+    let mut random = 0x37a2b947u32;
+    let mut next = || {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        random as usize >> 8
+    };
+    // Codes over 8 bits, and distances with 13 more. A piece then often ends
+    // with a few bytes unread while part of such a code is held.
+    let mut bytes: Vec<u8> = (0..32_768).map(|_| next() as u8).collect();
+    while bytes.len() < 40_000 {
+        let from = bytes.len() - 25_000 - next() % 7_000;
+        bytes.extend_from_within(from..from + 4 + next() % 8);
+        bytes.push(next() as u8);
+    }
+    let encoded = encode(&bytes, false, 9);
+    for piece in 1..=40 {
+        stream(&encoded, &bytes, false, &[(piece, 1024)]);
+    }
+}
+
+#[test]
 fn every_truncation_can_resume_and_reset() {
     let bytes = b"the quick brown fox jumps over the lazy dog\n".repeat(50);
     let mut decoder = Inflater::new(false);
@@ -425,6 +448,129 @@ fn canonical(widths: &[u8]) -> Vec<u32> {
         }
     }
     codes
+}
+
+#[test]
+fn neighboring_literals_with_codes_of_all_widths() {
+    // Few short codes and many long ones, or the other way around.
+    let mut few = [0; 286];
+    let mut many = [0; 286];
+    let mut next = 0;
+    for (width, count) in [(2, 1), (3, 1), (4, 2), (5, 4), (6, 8), (7, 30)] {
+        few[next..next + count].fill(width);
+        next += count;
+    }
+    let literals = next;
+    (few[256], few[257]) = (7, 7);
+    next = 0;
+    for (width, count) in [(4, 13), (5, 4), (7, 6), (9, 4), (10, 6)] {
+        many[next..next + count].fill(width);
+        next += count;
+    }
+    (many[256], many[257]) = (10, 10);
+    for (lit, literals) in [(few, literals), (many, next)] {
+        let codes = canonical(&lit);
+        let mut expected = b"some earlier output ".repeat(10);
+        let mut bits = Stream::stored(&expected);
+        let mut dist = [0; 30];
+        dist[..2].fill(1);
+        bits.dynamic(&lit, &dist);
+        // Every pair, at even and odd places.
+        for turn in 0..8 {
+            for first in 0..literals {
+                for second in 0..literals {
+                    for byte in [first, second] {
+                        bits.code(codes[byte], lit[byte].into());
+                        expected.push(byte as u8);
+                    }
+                }
+            }
+            if turn % 2 == 0 {
+                bits.code(codes[0], lit[0].into());
+                expected.push(0);
+            }
+        }
+        bits.code(codes[256], lit[256].into());
+        assert!(decompress_to_vec(&bits.data).unwrap() == expected);
+        stream(&bits.data, &expected, false, &[(5000, 1024)]);
+        stream(&bits.data, &expected, false, &[(usize::MAX / 2, 1024)]);
+    }
+}
+
+/// A match may start after the buffer's limit, if one before it in the same
+/// step of the loop reached past that limit.
+#[test]
+fn near_matches_after_longer_ones_at_any_buffer_limit() {
+    let mut lit = [0; 286];
+    (lit[257], lit[267]) = (1, 2);
+    (lit[b'a' as usize], lit[256]) = (3, 3);
+    let mut dist = [0; 30];
+    (dist[2], dist[8]) = (1, 1);
+    for start in 300..340u32 {
+        let history: Vec<u8> = (0..start).map(|i| (i * i / 7) as u8).collect();
+        let mut bits = Stream::stored(&history);
+        bits.dynamic(&lit, &dist);
+        for _ in 0..10_000 {
+            // 16 bytes from 17 back, then 3 from 3 back.
+            bits.code(2, 2);
+            bits.put(1, 1);
+            bits.code(1, 1);
+            bits.put(0, 3);
+            bits.code(0, 1);
+            bits.code(0, 1);
+        }
+        bits.code(7, 3);
+        let expected = decompress_to_vec(&bits.data).unwrap();
+        stream(&bits.data, &expected, false, &[(usize::MAX / 2, 1024)]);
+        let mut output = vec![0; expected.len()];
+        let done = Inflater::new(false).decompress(&bits.data, &mut output);
+        assert_eq!(done, Ok(true), "{start}");
+        assert!(output == expected, "{start}");
+    }
+}
+
+#[test]
+fn distances_too_far_keep_the_output_before_them() {
+    let mut lit = [0; 286];
+    (lit[257], lit[b'a' as usize]) = (1, 2);
+    (lit[b'b' as usize], lit[256]) = (3, 3);
+    // Past a small window, or before the start of the output.
+    let small = (8..15).map(|log| (log, 20_000, (1usize << log) + 1));
+    let early = [(15, 200, 1025), (15, 1000, 1025), (15, 20_000, 24_577)];
+    for (log, history, distance) in small.chain(early) {
+        let high = (distance - 1).ilog2() as usize;
+        let symbol = 2 * high + ((distance - 1) >> (high - 1) & 1);
+        let mut dist = [0; 30];
+        (dist[0], dist[symbol]) = (1, 1);
+        for literals in 0..8 {
+            let mut expected: Vec<u8> = (0..history).map(|i| (i % 251) as u8).collect();
+            let mut bits = Stream::stored(&expected);
+            bits.dynamic(&lit, &dist);
+            for _ in 0..literals {
+                bits.code(2, 2);
+            }
+            expected.resize(history + literals, b'a');
+            bits.code(0, 1);
+            bits.code(1, 1);
+            bits.put((distance - 1) as u32 & ((1 << (high - 1)) - 1), high - 1);
+            // Smaller blocks are not worth the setup.
+            for _ in 0..40_000 {
+                bits.code(2, 2);
+            }
+            bits.code(7, 3);
+
+            let cmf = (log - 8) << 4 | 8u32;
+            let mut wire = vec![cmf as u8, ((31 - cmf * 256 % 31) % 31) as u8];
+            wire.extend_from_slice(&bits.data);
+            let mut decoder = Inflater::new(true);
+            let mut output = vec![0; 80_000];
+            let result = decoder.decompress(&wire, &mut output);
+            let case = (log, history, distance, literals);
+            assert_eq!(result, Err(Error::Malformed), "{case:?}");
+            let done = decoder.total_out() as usize;
+            assert!(output[..done] == expected[..], "{case:?}: {done}");
+        }
+    }
 }
 
 /// Matches may reach exactly as far as the zlib header's window, in every kind

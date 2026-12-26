@@ -1,6 +1,6 @@
 [package]
 name = "blood-deflate"
-version = "0.1.1"
+version = "0.2.0"
 description = "Fast DEFLATE, zlib and gzip compression and decompression in safe Rust."
 edition = "2021"
 rust-version = "1.67"

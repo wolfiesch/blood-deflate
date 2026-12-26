@@ -11,7 +11,7 @@ categories = ["command-line-utilities", "compression"]
 include = ["/src", "/tests", "/LICENSE", "/THIRD-PARTY-NOTICES.md", "/README.md"]
 
 [dependencies]
-blood-deflate = { version = "0.1.1", path = ".." }
+blood-deflate = { version = "0.2.0", path = ".." }
 crc32fast = "1.5"
 ctrlc = { version = "3.4", features = ["termination"] }
 lexopt = "0.3"
