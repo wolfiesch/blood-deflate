@@ -2,6 +2,8 @@
 
 Up to version 0.2.0, ferroflate was called `blood-deflate`. Version 0.2.1 only changes the name.
 
+See [the 0.2.2 measurements](EVIDENCE-0.2.2.md) for all twelve engines and [Changes in 0.2.2](#changes-in-022) for the compressor changes.
+
 Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) and [EVIDENCE-0.1.2.md](EVIDENCE-0.1.2.md) have the same tables for versions 0.1.1 and 0.1.2. [Changes in 0.1.1](#changes-in-011), [Changes in 0.1.2](#changes-in-012) and [Changes in 0.2.0](#changes-in-020) sum up what is different.
 
 This compares ferroflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
@@ -12,7 +14,7 @@ This compares ferroflate with the engines flate2 offers today, and with fdeflate
 python3 bench/bench.py
 ```
 
-The script downloads 120 public files, checks their SHA-256, builds every engine, times them in rotating order and checks each output with zlib. Every number in "Real files and Silesia" comes from it.
+The script downloads 120 public files, checks their SHA-256, builds every engine and times them in rotating order. The [benchmark guide](bench/README.md) describes how each type of output is checked. Every number in "Real files and Silesia" comes from the script.
 
 The tables come from these runs:
 
@@ -391,6 +393,12 @@ For each of the 120 files in [bench/files.json](bench/files.json), we ran `wolf-
 | ZIP | 24 | 8,324,378 | 8,350,659 | 15 |
 | Total | 120 | 97,110,944 | 98,678,504 | 94 |
 
+## Changes in 0.2.2
+
+Level 9 now searches a single chain of matches for independent inputs up to 64 KiB. When earlier data is available, or the input is larger, the compressor can skip the second chain on easy stretches and catch up when it needs both again. This can change the compressed bytes. `Deflater::matching_blood()` keeps the original search.
+
+Short blocks need less setup. The decoder and public API are unchanged from 0.2.1. The [benchmark](bench/README.md) now calls five more Rust engines directly on Silesia. These engines do not take part in the file tests through flate2.
+
 ## Safety
 
 | Engine | `unsafe` blocks | `unsafe` functions |
@@ -448,3 +456,23 @@ Version 0.2.0, commit `1c1017b` on x86-64. The total counts 32 parallel fuzzing 
 | Target | Hours | Inputs | Failures |
 |---|---|---|---|
 | gzip | 8.0 | 10,286,605 | 0 |
+
+Version 0.2.2, built from `80efd64c` before the version bump. The release has the same library source and dependencies. These are libFuzzer executions, not distinct inputs. Both platforms ran without sanitizers.
+
+| Target | x86-64 | Apple silicon | Failures |
+|---|---:|---:|---:|
+| bytes | 32,412,866 | 6,827,759 | 0 |
+| shapes | 2,147,586 | 415,804 | 0 |
+| stream | 2,415,356 | 661,693 | 0 |
+| decode | 22,307,092 | 5,148,170 | 0 |
+| reuse | 2,800,396 | 722,125 | 0 |
+| gzip | 10,498,453 | 1,755,084 | 0 |
+
+Separate runs used four test variants. `six` reuses a compressor at level 6 and checks that both independent decoders recover the input. It also compares one-shot output with `d6f0e77`, the parent of `80efd64c`. `same` checks byte equality with that parent across levels, including streaming, flushes and parts. These comparisons isolate the short-block changes, not the change from 0.2.1. The last two variants always select level 9.
+
+| Variant | x86-64 | Apple silicon | Failures |
+|---|---:|---:|---:|
+| six | 3,016,708 | 871,207 | 0 |
+| same | 2,472,429 | 919,011 | 0 |
+| bytes, level 9 only | 13,418,014 | 3,221,336 | 0 |
+| shapes, level 9 only | 722,888 | 254,103 | 0 |

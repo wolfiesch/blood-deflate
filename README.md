@@ -4,7 +4,7 @@ Fast DEFLATE, zlib and gzip compression and decompression in safe Rust.
 
 [![crates.io](https://img.shields.io/crates/v/ferroflate.svg)](https://crates.io/crates/ferroflate) [![docs.rs](https://img.shields.io/docsrs/ferroflate)](https://docs.rs/ferroflate) [![License: MIT AND BSD-3-Clause](https://img.shields.io/crates/l/ferroflate.svg)](#license)
 
-- **Fast.** Decompresses 2.7 to 3.0 times as fast as miniz_oxide, flate2's default engine. Compresses 3.5 to 4.1 times as fast at level 6, and the output is 0.1% larger.
+- **Fast.** On 84 files, ferroflate decompresses 2.7 to 3.0 times as fast as miniz_oxide, flate2's default engine. At level 6 it compresses 3.5 to 4.2 times as fast and writes 0.1% more bytes in total.
 - **Safe.** The library forbids `unsafe` code. Its two dependencies, `simd-adler32` and `crc32fast`, use some for the zlib and gzip checksums.
 - **Portable.** Builds with Rust 1.67 and without `std`. It needs no C compiler and no special CPU features.
 - **Streaming.** Input and output can come in pieces of any size.
@@ -13,36 +13,37 @@ This crate is new, and the API may still change.
 
 ## Speed
 
-![Bar chart of speed compared with miniz_oxide on 84 real files. On an AMD Ryzen 9 9950X3D and an Apple M1, ferroflate is fastest on average at decompression and at levels 1, 6 and 9. At level 9, it is 1.14 times as fast as sirocco on the Ryzen and 1.06 times on the M1.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/speed.svg)
+![Speed relative to miniz_oxide on 84 files. Of the four Rust engines shown, ferroflate is fastest on average at decompression and at levels 1, 6 and 9 on both machines.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/speed.svg)
 
 ![Compression speed against space saved at levels 1, 6 and 9 for ferroflate, sirocco, zlib-rs and miniz_oxide on both machines.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/tradeoff.svg)
 
-How many times as fast ferroflate is as each Rust engine, all through [flate2](https://github.com/rust-lang/flate2-rs), on 84 real files. In parentheses: how the size of its output compares.
+How many times as fast ferroflate 0.2.2 is as three other Rust engines through [flate2](https://github.com/rust-lang/flate2-rs). Each speed is a geometric mean over 24 packages, 24 ZIP files and 36 PNG images. The percentages compare total output sizes.
 
 | | | miniz_oxide (flate2's default) | zlib-rs | sirocco |
 |---|---|---|---|---|
-| AMD Ryzen 9 9950X3D | Decompress | 2.75x | 1.73x | 1.32x |
-|  | Compress, level 1 | 1.88x (10.5% smaller) | 1.21x (23.3% smaller) | 1.44x (0.8% smaller) |
-|  | Compress, level 6 | 4.07x (0.1% larger) | 1.90x (0.4% smaller) | 1.38x (0.3% smaller) |
-|  | Compress, level 9 | 4.89x (2.3% smaller) | 3.80x (1.7% smaller) | 1.14x (2.4% smaller) |
-| Apple M1 | Decompress | 2.97x | 1.87x | 1.22x |
-|  | Compress, level 1 | 1.73x (10.5% smaller) | 1.29x (23.3% smaller) | 1.37x (0.8% smaller) |
-|  | Compress, level 6 | 3.46x (0.1% larger) | 1.88x (0.4% smaller) | 1.26x (0.3% smaller) |
-|  | Compress, level 9 | 4.33x (2.3% smaller) | 3.46x (1.7% smaller) | 1.06x (2.4% smaller) |
+| AMD Ryzen 9 9950X3D | Decompress | 2.73x | 1.73x | 1.33x |
+|  | Compress, level 1 | 1.95x (10.5% smaller) | 1.23x (23.3% smaller) | 1.47x (0.8% smaller) |
+|  | Compress, level 6 | 4.20x (0.1% larger) | 1.96x (0.4% smaller) | 1.42x (0.3% smaller) |
+|  | Compress, level 9 | 5.51x (1.9% smaller) | 4.29x (1.3% smaller) | 1.28x (2.0% smaller) |
+| Apple M1 | Decompress | 2.97x | 1.87x | 1.23x |
+|  | Compress, level 1 | 1.76x (10.5% smaller) | 1.31x (23.3% smaller) | 1.39x (0.8% smaller) |
+|  | Compress, level 6 | 3.51x (0.1% larger) | 1.91x (0.4% smaller) | 1.28x (0.3% smaller) |
+|  | Compress, level 9 | 4.76x (1.9% smaller) | 3.81x (1.3% smaller) | 1.17x (2.0% smaller) |
 
-Each speed is a geometric mean over the files. The charts and the table show version 0.1.2.
+At level 9, sirocco compresses 12 of the 36 PNGs and 3 of the 24 ZIP files faster on the Ryzen. On the M1 it wins on 13 PNGs and 5 ZIP files. One spreadsheet lifts ferroflate's ZIP average from 1.16x to 1.23x on the Ryzen and from 1.09x to 1.15x on the M1.
 
-[EVIDENCE-0.1.2.md](https://github.com/wolfiesch/ferroflate/blob/main/EVIDENCE-0.1.2.md) has every measurement, and a list of every case where ferroflate is slower or writes more. The main ones:
+### All twelve engines
 
-- **Decompressing inputs of about 4 KiB.** It runs at 0.98 to 1.00 times sirocco's speed.
-- **Compressing inputs of about 1 KiB with a reused compressor.** At level 6, it runs at 0.83 to 0.87 times sirocco's speed, and at 0.96 times for 256 bytes on the M1. With a new compressor for each 1 KiB input, it is 1.00 to 1.06 times as fast.
-- **ZIP files at level 9.** Many of them compress more slowly than with sirocco: 15 of 24 on the M1 and 11 of 24 on the Ryzen. On average, it runs at 0.99 times sirocco's speed on the M1 and 1.05 times on the Ryzen, but one Office file raises both numbers a lot, as it compresses about 4 times as fast. Without that file, the averages are 0.93 and 0.98. The output is 1.5% smaller.
-- **PNG images other than photos at level 9.** The 12 photos compress 1.50 times as fast as with sirocco on the M1, and 1.76 times on the Ryzen. The other 24 images average 0.96 and 0.98 times. Over all 84 real files, ferroflate is faster on 48 on the M1 and on 57 on the Ryzen.
-- **256-byte inputs that barely compress.** On the M1, pieces of the Silesia file `sao` that are stored without compression take 4 to 9% longer to decompress than with version 0.1.1 in a test of the decoder alone, about 1 to 2 ns per piece. The full benchmark does not show it.
-- **Decompressing inputs of 256 bytes to 1 KiB on the Ryzen.** In the full benchmark, this takes 2.3% longer than with version 0.1.1. In a test of the decoder alone, averaged over ten placements of the code in memory, it takes 2.2% less time at 256 bytes and 0.9% less at 1 KiB.
-- **Compressing inputs of about 64 KiB with a new compressor for each, on the M1.** In some processes, this takes up to 1.5 times as long as with a reused compressor, because macOS spends extra time on the memory of each new compressor. Reusing one compressor avoided this in every run of our test. Version 0.1.1 has it too: of 20 starts, 14 were slow for `nci` and 18 for `mr`, against 12 and 17 with 0.1.2.
+![Speed relative to miniz_oxide on Silesia. On whole files, ferroflate leads at decompression and at compression levels 6 and 9. For 4 KiB pieces, zflate decompresses fastest on the Ryzen and libdeflate on the M1.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/engines.svg)
 
-To repeat the measurements, run `python3 bench/bench.py`.
+This chart uses the 12 Silesia files, so its numbers differ from the ones above. ferroflate, sirocco, zlib-rs, miniz_oxide and zlib-ng run through flate2. The benchmark calls deflate-turbo, zune-inflate, zenflate, zflate, giong-flate, fdeflate and libdeflate directly. zune-inflate's times include allocating a new buffer on each call.
+
+- **Whole files.** Across both machines, ferroflate decompresses 1.13 to 3.68 times as fast as the other eleven engines. Against the ten with levels 6 and 9, it compresses 1.47 to 6.22 times as fast at level 6 and 1.27 to 6.44 times as fast at level 9.
+- **Level 1.** fdeflate has one fast level designed for PNG data. On Silesia, it runs about 2.5 times as fast as ferroflate but writes 3.5 times as many bytes. The same level can mean a different amount of work in each engine.
+- **Output size.** At level 6, ferroflate writes about 1.6% more bytes than libdeflate, deflate-turbo, zune-inflate, zenflate, zflate and giong-flate. At level 9, it writes the fewest bytes in total.
+- **Short streams.** With a fresh decoder for each 4 KiB piece, ferroflate runs at 0.92 times zflate's speed and 0.98 times sirocco's on the Ryzen, and at 0.98 times libdeflate's on the M1. Differences of about 2% can change with the compiler.
+
+See [the full results and limitations](https://github.com/wolfiesch/ferroflate/blob/main/EVIDENCE-0.2.2.md). To repeat the measurements, run `python3 bench/bench.py`.
 
 ## Use
 

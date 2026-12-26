@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use crate::common::{
-    BitWriter, Leading, DIST_BASE, DIST_EXTRA, LENGTH_BASE, LENGTH_EXTRA, MAX_STORED,
+    load_u64, BitWriter, Leading, DIST_BASE, DIST_EXTRA, LENGTH_BASE, LENGTH_EXTRA, MAX_STORED,
 };
 
 /// Clipping long codes overfills the code space. Split a shorter code into two and remove one
@@ -50,9 +50,11 @@ fn radix_pass<const SHIFT: u32, const SLOTS: usize>(
     src: &[u32],
     dst: &mut [u32; SLOTS],
     counts: &mut [u16; 256],
+    max: u32,
 ) {
+    // Short blocks often use only the first few frequency buckets.
     let mut start = 0;
-    for count in counts.iter_mut() {
+    for count in &mut counts[..=max.min(255) as usize] {
         let n = *count;
         *count = start;
         start += n;
@@ -124,16 +126,13 @@ fn merge_leaves<const WIDE: bool, const SLOTS: usize>(
 fn huffman_lengths_into<const SLOTS: usize>(freqs: &[u32], limit: usize, lens: &mut [u8]) {
     lens.fill(0);
     let mut packed = [0u32; SLOTS];
-    let mut low = [0u16; 256];
     let (mut max, mut total, mut count) = (0, 0u64, 0);
+    // Compact in symbol order without branching on each absent symbol.
     for (s, &f) in freqs.iter().enumerate() {
-        if f != 0 {
-            max = max.max(f);
-            total += u64::from(f);
-            low[f as u8 as usize] += 1;
-            packed[count] = (f << 9) | s as u32;
-            count += 1;
-        }
+        max = max.max(f);
+        total += u64::from(f);
+        packed[count & (SLOTS - 1)] = (f << 9) | s as u32;
+        count += usize::from(f != 0);
     }
     if count <= 2 {
         // Even an unused distance alphabet gets two one-bit codes, in symbol order.
@@ -154,7 +153,11 @@ fn huffman_lengths_into<const SLOTS: usize>(freqs: &[u32], limit: usize, lens: &
         packed[..count].sort_unstable();
     } else {
         let mut sorted = [0u32; SLOTS];
-        radix_pass::<9, SLOTS>(&packed[..count], &mut sorted, &mut low);
+        let mut low = [0u16; 256];
+        for &entry in &packed[..count] {
+            low[(entry >> 9) as u8 as usize] += 1;
+        }
+        radix_pass::<9, SLOTS>(&packed[..count], &mut sorted, &mut low, max);
         if max < 256 {
             merge_leaves::<false, SLOTS>(&mut sorted, count, freqs, limit, lens);
             return;
@@ -163,7 +166,7 @@ fn huffman_lengths_into<const SLOTS: usize>(freqs: &[u32], limit: usize, lens: &
         for &entry in &sorted[..count] {
             high[(entry >> 17) as u8 as usize] += 1;
         }
-        radix_pass::<17, SLOTS>(&sorted[..count], &mut packed, &mut high);
+        radix_pass::<17, SLOTS>(&sorted[..count], &mut packed, &mut high, max >> 8);
     }
     merge_leaves::<false, SLOTS>(&mut packed, count, freqs, limit, lens);
 }
@@ -226,7 +229,8 @@ impl BlockPlan {
         }
     }
 
-    fn plan_block_into(&mut self, lit_freq: &[u32; 286], dist_freq: &[u32; 30]) {
+    /// Fill the dynamic block plan and return its total cost in bits.
+    fn plan_block_into(&mut self, lit_freq: &[u32; 286], dist_freq: &[u32; 30]) -> u64 {
         huffman_lengths_into::<512>(lit_freq, 15, &mut self.lit_lens);
         huffman_lengths_into::<32>(dist_freq, 15, &mut self.dist_lens);
         self.hlit = self
@@ -238,9 +242,10 @@ impl BlockPlan {
             + 1;
         self.hdist = self.dist_lens.iter().rposition(|&l| l != 0).unwrap() + 1;
 
-        // A run may cross the literal/distance boundary. The sentinel ends either kind of run.
+        // Runs may cross the literal/distance boundary. Pad for a word load
+        // starting at the sentinel, which stops even a run of zeroes.
         let total = self.hlit + self.hdist;
-        let mut all = [0u8; 317];
+        let mut all = [0u8; 316 + 8];
         all[..self.hlit].copy_from_slice(&self.lit_lens[..self.hlit]);
         all[self.hlit..total].copy_from_slice(&self.dist_lens[..self.hdist]);
         all[total] = 255;
@@ -248,11 +253,21 @@ impl BlockPlan {
         self.run_len = 0;
         let mut i = 0;
         while i < total {
-            let len = all[i];
-            let max = if len == 0 { 138 } else { 7 };
-            let mut run = 1;
-            while run < max && all[i + run] == len {
-                run += 1;
+            let word = load_u64(&all, i);
+            let len = word as u8;
+            let diff = word ^ u64::from_le_bytes([len; 8]);
+            let mut run = (diff.trailing_zeros() >> 3) as usize;
+            if word == 0 {
+                while run < 138 {
+                    let next = load_u64(&all, i + run);
+                    run += (next.trailing_zeros() >> 3) as usize;
+                    if next != 0 {
+                        break;
+                    }
+                }
+                run = run.min(138);
+            } else {
+                run = run.min(7);
             }
             let (symbol, extra) = match (len, run) {
                 (0, 11..) => (18, run - 11),
@@ -280,13 +295,11 @@ impl BlockPlan {
             .unwrap()
             .max(3)
             + 1;
-    }
 
-    fn block_plan_bits(&self, lit_freq: &[u32; 286], dist_freq: &[u32; 30]) -> u64 {
+        // Price the header from the histogram rather than walking the runs again.
         let mut bits = 17 + self.hclen as u64 * 3;
-        for &(symbol, _) in &self.runs[..self.run_len] {
-            let s = usize::from(symbol);
-            bits += u64::from(self.cl_lens[s] + CL_EXTRA[s]);
+        for s in 0..19 {
+            bits += u64::from(cl_freq[s]) * u64::from(self.cl_lens[s] + CL_EXTRA[s]);
         }
         bits + payload_bits(lit_freq, dist_freq, &self.lit_lens, &self.dist_lens)
     }
@@ -580,8 +593,15 @@ pub(crate) fn emit_block_choice(
 ) {
     let fixed = fixed_bits(lit_freq, dist_freq);
     let stored = stored_bits_multi(w, end - start);
-    plan.plan_block_into(lit_freq, dist_freq);
-    let dynamic = plan.block_plan_bits(lit_freq, dist_freq);
+    // With at most seven tokens the distance tree has at most seven leaves,
+    // so a width of 1 or 2 forces at least 16 CL_ORDER entries. The length
+    // runs cover at least 258 symbols at best 138 per 8 bits (15 bits rounded
+    // up). Each token and the end marker cost at least one more bit.
+    let dynamic = if tokens.len() <= 7 && fixed < 17 + 16 * 3 + 15 + tokens.len() as u64 + 1 {
+        u64::MAX
+    } else {
+        plan.plan_block_into(lit_freq, dist_freq)
+    };
     let bits = dynamic.min(fixed);
     if stored < bits {
         emit_stored_multi(w, out, input, start, end, last);
