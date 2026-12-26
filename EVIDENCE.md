@@ -395,3 +395,9 @@ Version 0.1.1, on x86-64. Hours are added up over parallel fuzzing processes:
 | shapes | 4.0 | 815,636 | 0 |
 
 Each target also ran for 35 minutes on an Apple M5, with no failures.
+
+Version 0.2.0, on x86-64. Hours are added up over parallel fuzzing processes:
+
+| Target | Hours | Inputs | Failures |
+|---|---|---|---|
+| gzip | 6.0 | 6,588,555 | 0 |
