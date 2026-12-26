@@ -5,7 +5,7 @@ Fast DEFLATE, zlib and gzip compression and decompression in safe Rust.
 [![crates.io](https://img.shields.io/crates/v/blood-deflate.svg)](https://crates.io/crates/blood-deflate) [![docs.rs](https://img.shields.io/docsrs/blood-deflate)](https://docs.rs/blood-deflate) [![License: MIT AND BSD-3-Clause](https://img.shields.io/crates/l/blood-deflate.svg)](#license)
 
 - **Fast.** Decompresses 2.7 to 3.0 times as fast as miniz_oxide, flate2's default engine. Compresses 3.5 to 4.1 times as fast at level 6, and the output is 0.1% larger.
-- **Safe.** The library forbids `unsafe` code. Its one dependency, `simd-adler32`, uses some for the zlib checksum.
+- **Safe.** The library forbids `unsafe` code. Its two dependencies, `simd-adler32` and `crc32fast`, use some for the zlib and gzip checksums.
 - **Portable.** Builds with Rust 1.67 and without `std`. It needs no C compiler and no special CPU features.
 - **Streaming.** Input and output can come in pieces of any size.
 

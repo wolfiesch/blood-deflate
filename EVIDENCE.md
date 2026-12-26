@@ -1,6 +1,6 @@
 # blood-deflate as a flate2 backend: measurements
 
-Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) and [EVIDENCE-0.1.2.md](EVIDENCE-0.1.2.md) have the same tables for versions 0.1.1 and 0.1.2. [Changes in 0.1.1](#changes-in-011) and [Changes in 0.1.2](#changes-in-012) sum up what is different.
+Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) and [EVIDENCE-0.1.2.md](EVIDENCE-0.1.2.md) have the same tables for versions 0.1.1 and 0.1.2. [Changes in 0.1.1](#changes-in-011), [Changes in 0.1.2](#changes-in-012) and [Changes in 0.2.0](#changes-in-020) sum up what is different.
 
 This compares blood-deflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
 
@@ -428,3 +428,9 @@ Version 0.1.2, on x86-64, counted the same way. The commit is the one the fuzzin
 | shapes, level 9 only | 806b671 | 3.5 | 753,205 | 0 |
 
 The library code in 7231530 is that of the release. 806b671 has the same compressor, but an earlier version of the decompressor. On ARM, `decode`, `reuse` and `stream` also ran for 35 minutes each on an Apple M1, built from 7231530. Every target ran for 35 minutes on an Apple M4, built from 5af6622, which has the same compressor and a slightly earlier decompressor. None of these runs failed.
+
+Version 0.2.0, commit `1c1017b` on x86-64. The total counts 32 parallel fuzzing processes running for 15 minutes each:
+
+| Target | Hours | Inputs | Failures |
+|---|---|---|---|
+| gzip | 8.0 | 10,286,605 | 0 |
