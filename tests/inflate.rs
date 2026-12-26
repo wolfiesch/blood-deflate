@@ -497,6 +497,49 @@ fn neighboring_literals_with_codes_of_all_widths() {
     }
 }
 
+#[test]
+fn distances_with_codes_of_many_widths() {
+    let mut lit = [0; 286];
+    (lit[257], lit[258], lit[b'a' as usize], lit[256]) = (1, 2, 3, 3);
+    let mut dist = [0; 30];
+    let mut end = 4;
+    for (width, count) in [(2, 1), (3, 2), (4, 4), (5, 8)] {
+        dist[end..end + count].fill(width);
+        end += count;
+    }
+    let codes = canonical(&dist);
+    let mut expected: Vec<u8> = (0..1000u32).map(|i| (i * i / 7) as u8).collect();
+    let mut bits = Stream::stored(&expected);
+    bits.dynamic(&lit, &dist);
+    // Every pair of distance codes, at even and odd places.
+    for turn in 0..40 {
+        for first in 4..end {
+            for second in 4..end {
+                for (symbol, length) in [(first, 3), (second, 4)] {
+                    if length == 3 {
+                        bits.code(0, 1);
+                    } else {
+                        bits.code(2, 2);
+                    }
+                    bits.code(codes[symbol], dist[symbol].into());
+                    let extra = symbol / 2 - 1;
+                    let farther = (turn * 37 + second) % (1 << extra);
+                    bits.put(farther as u32, extra);
+                    let distance = ((2 + symbol % 2) << extra) + 1 + farther;
+                    for _ in 0..length {
+                        expected.push(expected[expected.len() - distance]);
+                    }
+                }
+            }
+        }
+        bits.code(6, 3);
+        expected.push(b'a');
+    }
+    bits.code(7, 3);
+    assert!(decompress_to_vec(&bits.data).unwrap() == expected);
+    stream(&bits.data, &expected, false, &[(5000, 1024)]);
+}
+
 /// A match may start after the buffer's limit, if one before it in the same
 /// step of the loop reached past that limit.
 #[test]

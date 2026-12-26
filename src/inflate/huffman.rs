@@ -402,6 +402,14 @@ impl Bits {
         (bits, &input[taken..])
     }
 
+    /// `filled_from_last` for `read`, which rarely needs it and stays small
+    /// enough this way to be part of its many callers.
+    #[cold]
+    #[inline(never)]
+    fn filled_apart(self, input: &[u8]) -> (Self, &[u8]) {
+        self.filled_from_last(input)
+    }
+
     /// Drop the bits an entry covers.
     #[inline(always)]
     pub(crate) fn consume(&mut self, entry: u32) {
@@ -426,9 +434,15 @@ impl Bits {
         (entry >> 16) as usize + field.wrapping_shr(entry >> 8) as usize
     }
 
+    /// The next `width` bits, once all are held.
+    #[inline(always)]
     pub(crate) fn read(&mut self, input: &mut &[u8], width: u32) -> Option<u32> {
         if self.held() < width {
-            self.fill(input);
+            if input.len() >= 8 {
+                self.fill(input);
+            } else {
+                (*self, *input) = self.filled_apart(input);
+            }
             if self.held() < width {
                 return None;
             }
