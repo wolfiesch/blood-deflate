@@ -125,6 +125,31 @@ fn partial_and_sync_reuse_history_but_full_forgets() {
 }
 
 #[test]
+fn small_block_ignores_a_longer_match_just_outside_the_window() {
+    // The leading '?' moves position zero one byte beyond the 32 KiB window.
+    // Its seven-byte match must not displace the nearby six-byte match.
+    let tail = b"?abcdefgY!";
+    let encode = |first| {
+        let mut history = vec![b'.'; 32_768];
+        history[..8].copy_from_slice(b"abcdefgZ");
+        history[0] = first;
+        history[32_760..].copy_from_slice(b"abcdefz!");
+        let mut encoder = Encoder::new(false, 9);
+        let mut wire = Vec::new();
+        push(&mut encoder, &history, Flush::Sync, 29, &mut wire);
+        let start = wire.len();
+        push(&mut encoder, tail, Flush::Finish, 1, &mut wire);
+        history.extend_from_slice(tail);
+        assert_eq!(
+            miniz_oxide::inflate::decompress_to_vec(&wire).unwrap(),
+            history
+        );
+        wire.split_off(start)
+    };
+    assert_eq!(encode(b'a'), encode(b'x'));
+}
+
+#[test]
 fn matches_across_unaligned_and_automatic_boundaries() {
     let mut state = 1234567u32;
     // One automatic chunk, so the tail must match across its boundary.
