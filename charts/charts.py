@@ -194,9 +194,10 @@ def engines(folders, version):
     def compare(cases, engine, scenario, level, end):
         """Speed against miniz_oxide, and for compression how much larger the output is. None without this level."""
         ours, base = ({f: v for f, v in cases[e, scenario, level].items() if f.endswith(end)} for e in (engine, "miniz"))
-        if not ours:
+        if engine == "fdeflate" and level in (6, 9):
             return None
-        assert ours.keys() == base.keys()
+        if len(base) != 12 or ours.keys() != base.keys():
+            raise ValueError(f"incomplete Silesia results for {engine} {scenario} {level} {end}")
         return (statistics.geometric_mean(base[f][0] / ours[f][0] for f in ours),
                 level and sum(v[2] for v in ours.values()) / sum(v[2] for v in base.values()) - 1)
 

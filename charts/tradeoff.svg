@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 492" width="840" height="492" role="img" aria-labelledby="tradeoff-title tradeoff-desc">
 <title id="tradeoff-title">Compression: speed against file size</title>
-<desc id="tradeoff-desc">AMD Ryzen 9 9950X3D, miniz_oxide: level 1 461 MB/s and 78.5% saved, level 6 96 MB/s and 82.3% saved, level 9 51 MB/s and 82.4% saved. AMD Ryzen 9 9950X3D, zlib-rs: level 1 716 MB/s and 74.9% saved, level 6 205 MB/s and 82.2% saved, level 9 65 MB/s and 82.5% saved. AMD Ryzen 9 9950X3D, sirocco: level 1 600 MB/s and 80.6% saved, level 6 282 MB/s and 82.2% saved, level 9 219 MB/s and 82.4% saved. AMD Ryzen 9 9950X3D, ferroflate: level 1 864 MB/s and 80.7% saved, level 6 389 MB/s and 82.3% saved, level 9 249 MB/s and 82.8% saved. Apple M1, miniz_oxide: level 1 311 MB/s and 78.5% saved, level 6 76 MB/s and 82.3% saved, level 9 39 MB/s and 82.4% saved. Apple M1, zlib-rs: level 1 417 MB/s and 74.9% saved, level 6 140 MB/s and 82.2% saved, level 9 49 MB/s and 82.5% saved. Apple M1, sirocco: level 1 392 MB/s and 80.6% saved, level 6 209 MB/s and 82.2% saved, level 9 158 MB/s and 82.4% saved. Apple M1, ferroflate: level 1 538 MB/s and 80.7% saved, level 6 264 MB/s and 82.3% saved, level 9 168 MB/s and 82.8% saved.</desc>
+<desc id="tradeoff-desc">AMD Ryzen 9 9950X3D, miniz_oxide: level 1 449 MB/s and 78.5% saved, level 6 96 MB/s and 82.3% saved, level 9 51 MB/s and 82.4% saved. AMD Ryzen 9 9950X3D, zlib-rs: level 1 714 MB/s and 74.9% saved, level 6 205 MB/s and 82.2% saved, level 9 65 MB/s and 82.5% saved. AMD Ryzen 9 9950X3D, sirocco: level 1 596 MB/s and 80.6% saved, level 6 282 MB/s and 82.2% saved, level 9 219 MB/s and 82.4% saved. AMD Ryzen 9 9950X3D, ferroflate: level 1 876 MB/s and 80.7% saved, level 6 402 MB/s and 82.3% saved, level 9 281 MB/s and 82.7% saved. Apple M1, miniz_oxide: level 1 311 MB/s and 78.5% saved, level 6 76 MB/s and 82.3% saved, level 9 39 MB/s and 82.4% saved. Apple M1, zlib-rs: level 1 417 MB/s and 74.9% saved, level 6 140 MB/s and 82.2% saved, level 9 49 MB/s and 82.5% saved. Apple M1, sirocco: level 1 392 MB/s and 80.6% saved, level 6 209 MB/s and 82.2% saved, level 9 159 MB/s and 82.4% saved. Apple M1, ferroflate: level 1 546 MB/s and 80.7% saved, level 6 268 MB/s and 82.3% saved, level 9 185 MB/s and 82.7% saved.</desc>
 <style>
 text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
 .title { font-size: 18px; font-weight: 600 }
@@ -47,38 +47,38 @@ text.ferroflate { fill: #c4302b; font-weight: 600 }
 <text x="60.0" y="178.9" class="soft small" text-anchor="end">82%</text>
 <line x1="68.0" y1="124.0" x2="388.0" y2="124.0" class="grid"/>
 <text x="60.0" y="128.0" class="soft small" text-anchor="end">84%</text>
-<line x1="113.5" y1="124.0" x2="113.5" y2="404.0" class="grid"/>
-<text x="113.5" y="422.0" class="soft small" text-anchor="middle">50</text>
-<line x1="174.7" y1="124.0" x2="174.7" y2="404.0" class="grid"/>
-<text x="174.7" y="422.0" class="soft small" text-anchor="middle">100</text>
-<line x1="235.8" y1="124.0" x2="235.8" y2="404.0" class="grid"/>
-<text x="235.8" y="422.0" class="soft small" text-anchor="middle">200</text>
-<line x1="316.6" y1="124.0" x2="316.6" y2="404.0" class="grid"/>
-<text x="316.6" y="422.0" class="soft small" text-anchor="middle">500</text>
-<line x1="377.7" y1="124.0" x2="377.7" y2="404.0" class="grid"/>
-<text x="377.7" y="422.0" class="soft small" text-anchor="middle">1000</text>
+<line x1="113.2" y1="124.0" x2="113.2" y2="404.0" class="grid"/>
+<text x="113.2" y="422.0" class="soft small" text-anchor="middle">50</text>
+<line x1="174.1" y1="124.0" x2="174.1" y2="404.0" class="grid"/>
+<text x="174.1" y="422.0" class="soft small" text-anchor="middle">100</text>
+<line x1="235.1" y1="124.0" x2="235.1" y2="404.0" class="grid"/>
+<text x="235.1" y="422.0" class="soft small" text-anchor="middle">200</text>
+<line x1="315.6" y1="124.0" x2="315.6" y2="404.0" class="grid"/>
+<text x="315.6" y="422.0" class="soft small" text-anchor="middle">500</text>
+<line x1="376.6" y1="124.0" x2="376.6" y2="404.0" class="grid"/>
+<text x="376.6" y="422.0" class="soft small" text-anchor="middle">1000</text>
 <line x1="68.0" y1="404.0" x2="388.0" y2="404.0" class="axis"/>
 <text x="228.0" y="442.0" class="soft small" text-anchor="middle">MB/s of input (log scale)</text>
-<polyline points="309.4,264.6 170.8,167.3 115.2,165.3" class="path miniz"/>
-<circle cx="309.4" cy="264.6" r="4.5" class="dot miniz"/>
-<circle cx="170.8" cy="167.3" r="4.5" class="dot miniz"/>
-<circle cx="115.2" cy="165.3" r="4.5" class="dot miniz"/>
-<text x="319.4" y="269.6" class="small" text-anchor="start">miniz_oxide</text>
-<polyline points="348.2,355.9 237.9,169.4 137.3,162.3" class="path zlib-rs"/>
-<circle cx="348.2" cy="355.9" r="4.5" class="dot zlib-rs"/>
-<circle cx="237.9" cy="169.4" r="4.5" class="dot zlib-rs"/>
-<circle cx="137.3" cy="162.3" r="4.5" class="dot zlib-rs"/>
-<text x="358.2" y="360.9" class="small" text-anchor="start">zlib-rs</text>
-<polyline points="332.7,211.1 266.1,169.2 243.7,165.5" class="path sirocco"/>
-<circle cx="332.7" cy="211.1" r="4.5" class="dot sirocco"/>
-<circle cx="266.1" cy="169.2" r="4.5" class="dot sirocco"/>
-<circle cx="243.7" cy="165.5" r="4.5" class="dot sirocco"/>
-<text x="334.7" y="231.1" class="small" text-anchor="start">sirocco</text>
-<polyline points="364.9,207.1 294.6,167.8 255.1,154.9" class="path ferroflate"/>
+<polyline points="306.3,264.6 170.3,167.3 114.9,165.3" class="path miniz"/>
+<circle cx="306.3" cy="264.6" r="4.5" class="dot miniz"/>
+<circle cx="170.3" cy="167.3" r="4.5" class="dot miniz"/>
+<circle cx="114.9" cy="165.3" r="4.5" class="dot miniz"/>
+<text x="316.3" y="269.6" class="small" text-anchor="start">miniz_oxide</text>
+<polyline points="347.0,355.9 237.3,169.4 136.9,162.3" class="path zlib-rs"/>
+<circle cx="347.0" cy="355.9" r="4.5" class="dot zlib-rs"/>
+<circle cx="237.3" cy="169.4" r="4.5" class="dot zlib-rs"/>
+<circle cx="136.9" cy="162.3" r="4.5" class="dot zlib-rs"/>
+<text x="357.0" y="360.9" class="small" text-anchor="start">zlib-rs</text>
+<polyline points="331.1,211.1 265.4,169.2 243.0,165.5" class="path sirocco"/>
+<circle cx="331.1" cy="211.1" r="4.5" class="dot sirocco"/>
+<circle cx="265.4" cy="169.2" r="4.5" class="dot sirocco"/>
+<circle cx="243.0" cy="165.5" r="4.5" class="dot sirocco"/>
+<text x="333.1" y="231.1" class="small" text-anchor="start">sirocco</text>
+<polyline points="364.9,207.1 296.5,167.8 265.0,156.6" class="path ferroflate"/>
 <circle cx="364.9" cy="207.1" r="4.5" class="dot ferroflate"/>
-<circle cx="294.6" cy="167.8" r="4.5" class="dot ferroflate"/>
-<circle cx="255.1" cy="154.9" r="4.5" class="dot ferroflate"/>
-<text x="306.6" y="163.8" class="ferroflate" text-anchor="start">ferroflate</text>
+<circle cx="296.5" cy="167.8" r="4.5" class="dot ferroflate"/>
+<circle cx="265.0" cy="156.6" r="4.5" class="dot ferroflate"/>
+<text x="308.5" y="163.8" class="ferroflate" text-anchor="start">ferroflate</text>
 <text x="484.0" y="90.0" class="head" text-anchor="start">Apple M1</text>
 <text x="484.0" y="110.0" class="soft small" text-anchor="start">Space saved</text>
 <line x1="484.0" y1="378.5" x2="804.0" y2="378.5" class="grid"/>
@@ -93,37 +93,37 @@ text.ferroflate { fill: #c4302b; font-weight: 600 }
 <text x="476.0" y="178.9" class="soft small" text-anchor="end">82%</text>
 <line x1="484.0" y1="124.0" x2="804.0" y2="124.0" class="grid"/>
 <text x="476.0" y="128.0" class="soft small" text-anchor="end">84%</text>
-<line x1="529.5" y1="124.0" x2="529.5" y2="404.0" class="grid"/>
-<text x="529.5" y="422.0" class="soft small" text-anchor="middle">50</text>
-<line x1="590.7" y1="124.0" x2="590.7" y2="404.0" class="grid"/>
-<text x="590.7" y="422.0" class="soft small" text-anchor="middle">100</text>
-<line x1="651.8" y1="124.0" x2="651.8" y2="404.0" class="grid"/>
-<text x="651.8" y="422.0" class="soft small" text-anchor="middle">200</text>
-<line x1="732.6" y1="124.0" x2="732.6" y2="404.0" class="grid"/>
-<text x="732.6" y="422.0" class="soft small" text-anchor="middle">500</text>
-<line x1="793.7" y1="124.0" x2="793.7" y2="404.0" class="grid"/>
-<text x="793.7" y="422.0" class="soft small" text-anchor="middle">1000</text>
+<line x1="529.2" y1="124.0" x2="529.2" y2="404.0" class="grid"/>
+<text x="529.2" y="422.0" class="soft small" text-anchor="middle">50</text>
+<line x1="590.1" y1="124.0" x2="590.1" y2="404.0" class="grid"/>
+<text x="590.1" y="422.0" class="soft small" text-anchor="middle">100</text>
+<line x1="651.1" y1="124.0" x2="651.1" y2="404.0" class="grid"/>
+<text x="651.1" y="422.0" class="soft small" text-anchor="middle">200</text>
+<line x1="731.6" y1="124.0" x2="731.6" y2="404.0" class="grid"/>
+<text x="731.6" y="422.0" class="soft small" text-anchor="middle">500</text>
+<line x1="792.6" y1="124.0" x2="792.6" y2="404.0" class="grid"/>
+<text x="792.6" y="422.0" class="soft small" text-anchor="middle">1000</text>
 <line x1="484.0" y1="404.0" x2="804.0" y2="404.0" class="axis"/>
 <text x="644.0" y="442.0" class="soft small" text-anchor="middle">MB/s of input (log scale)</text>
-<polyline points="690.6,264.6 566.7,167.3 507.1,165.3" class="path miniz"/>
-<circle cx="690.6" cy="264.6" r="4.5" class="dot miniz"/>
-<circle cx="566.7" cy="167.3" r="4.5" class="dot miniz"/>
+<polyline points="689.9,264.6 566.3,167.3 507.1,165.3" class="path miniz"/>
+<circle cx="689.9" cy="264.6" r="4.5" class="dot miniz"/>
+<circle cx="566.3" cy="167.3" r="4.5" class="dot miniz"/>
 <circle cx="507.1" cy="165.3" r="4.5" class="dot miniz"/>
-<text x="700.6" y="269.6" class="small" text-anchor="start">miniz_oxide</text>
-<polyline points="716.6,355.9 620.4,169.4 527.1,162.3" class="path zlib-rs"/>
-<circle cx="716.6" cy="355.9" r="4.5" class="dot zlib-rs"/>
-<circle cx="620.4" cy="169.4" r="4.5" class="dot zlib-rs"/>
-<circle cx="527.1" cy="162.3" r="4.5" class="dot zlib-rs"/>
-<text x="726.6" y="360.9" class="small" text-anchor="start">zlib-rs</text>
-<polyline points="711.1,211.1 655.7,169.2 631.3,165.5" class="path sirocco"/>
-<circle cx="711.1" cy="211.1" r="4.5" class="dot sirocco"/>
-<circle cx="655.7" cy="169.2" r="4.5" class="dot sirocco"/>
-<circle cx="631.3" cy="165.5" r="4.5" class="dot sirocco"/>
-<text x="713.1" y="231.1" class="small" text-anchor="start">sirocco</text>
-<polyline points="739.1,207.1 676.1,167.8 636.5,154.9" class="path ferroflate"/>
-<circle cx="739.1" cy="207.1" r="4.5" class="dot ferroflate"/>
-<circle cx="676.1" cy="167.8" r="4.5" class="dot ferroflate"/>
-<circle cx="636.5" cy="154.9" r="4.5" class="dot ferroflate"/>
-<text x="688.1" y="163.8" class="ferroflate" text-anchor="start">ferroflate</text>
-<text x="24.0" y="474.0" class="soft small" text-anchor="start">ferroflate 0.1.2 through flate2, 84 real files (packages, ZIP files and PNG images), 1 thread, 10 and 8 rounds.</text>
+<text x="699.9" y="269.6" class="small" text-anchor="start">miniz_oxide</text>
+<polyline points="715.7,355.9 619.9,169.4 526.8,162.3" class="path zlib-rs"/>
+<circle cx="715.7" cy="355.9" r="4.5" class="dot zlib-rs"/>
+<circle cx="619.9" cy="169.4" r="4.5" class="dot zlib-rs"/>
+<circle cx="526.8" cy="162.3" r="4.5" class="dot zlib-rs"/>
+<text x="725.7" y="360.9" class="small" text-anchor="start">zlib-rs</text>
+<polyline points="710.3,211.1 654.9,169.2 630.7,165.5" class="path sirocco"/>
+<circle cx="710.3" cy="211.1" r="4.5" class="dot sirocco"/>
+<circle cx="654.9" cy="169.2" r="4.5" class="dot sirocco"/>
+<circle cx="630.7" cy="165.5" r="4.5" class="dot sirocco"/>
+<text x="712.3" y="231.1" class="small" text-anchor="start">sirocco</text>
+<polyline points="739.4,207.1 676.8,167.8 644.3,156.6" class="path ferroflate"/>
+<circle cx="739.4" cy="207.1" r="4.5" class="dot ferroflate"/>
+<circle cx="676.8" cy="167.8" r="4.5" class="dot ferroflate"/>
+<circle cx="644.3" cy="156.6" r="4.5" class="dot ferroflate"/>
+<text x="688.8" y="163.8" class="ferroflate" text-anchor="start">ferroflate</text>
+<text x="24.0" y="474.0" class="soft small" text-anchor="start">ferroflate 0.2.2 through flate2, 84 real files (packages, ZIP files and PNG images), 1 thread, 10 and 8 rounds.</text>
 </svg>
