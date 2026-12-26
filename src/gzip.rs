@@ -60,7 +60,7 @@ enum State {
 #[derive(Debug)]
 pub struct Decoder {
     state: State,
-    /// The fixed fields of the header, and later the trailer.
+    /// The fixed fields of the header, then the start of its other numbers.
     field: [u8; 10],
     flags: u8,
     modified: u32,
@@ -243,15 +243,15 @@ impl Decoder {
                 self.after(HEADER_CRC)
             }
             State::Trailer(at) => {
-                self.field[at] = byte;
-                if at < 7 {
-                    return Ok(State::Trailer(at + 1));
-                }
                 let crc = self.crc.clone().finalize();
-                if self.field[..8] != trailer(crc, self.body.total_out() as u32) {
+                if byte != trailer(crc, self.body.total_out() as u32)[at] {
                     return Err(Error::ChecksumMismatch);
                 }
-                State::Done
+                if at < 7 {
+                    State::Trailer(at + 1)
+                } else {
+                    State::Done
+                }
             }
             State::Body | State::Done | State::Failed(_) => unreachable!("not a field"),
         })

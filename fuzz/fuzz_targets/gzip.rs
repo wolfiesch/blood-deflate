@@ -105,6 +105,14 @@ fuzz_target!(|input: &[u8]| {
             assert!(back[..zlib.total_out() as usize] == bytes);
         }
         Ok(false) => assert!(matches!(theirs, Ok(Status::Ok | Status::BufError)), "{theirs:?}"),
-        Err(_) => assert!(theirs.is_err(), "{verdict:?} {theirs:?}"),
+        Err(_) => {
+            // zlib checks a field once it has all of it, so a file cut off in a wrong one needs
+            // more bytes. No bytes can make it right.
+            let theirs = theirs.and_then(|_| {
+                let end = zlib.total_out() as usize;
+                zlib.decompress(&[0; 512], &mut back[end..], FlushDecompress::None)
+            });
+            assert!(theirs.is_err(), "{verdict:?} {theirs:?}");
+        }
     }
 });
