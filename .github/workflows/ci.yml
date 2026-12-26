@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        run: rustup toolchain install 1.92.0 --profile minimal && rustup default 1.92.0
+      - name: Library, debug
+        run: cargo test
+      - name: Library, release
+        run: cargo test --release
+      - name: wolf-zip
+        run: cargo test --release --locked
+        working-directory: cli
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A fixed version, so a new Rust release cannot fail an unrelated change.
+      - name: Install Rust
+        run: rustup toolchain install 1.92.0 --profile minimal --component clippy,rustfmt && rustup default 1.92.0
+      - name: Formatting
+        run: cargo fmt --check && cargo fmt --check --manifest-path cli/Cargo.toml
+      - name: Clippy, library
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Clippy, wolf-zip
+        run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: cli
+      - name: Build without std
+        run: cargo build --no-default-features
+
+  msrv:
+    name: Rust 1.67
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Cargo 1.67 downloads the whole crates.io index, which takes many minutes. Cargo 1.68 does
+      # not have to, and builds with the 1.67 compiler.
+      - name: Install Rust 1.67
+        run: |
+          rustup toolchain install 1.67.1 --profile minimal
+          rustup toolchain install 1.68.2 --profile minimal
+      - name: Build the library
+        run: RUSTC=$(rustup which --toolchain 1.67.1 rustc) cargo +1.68.2 build --lib --verbose
+        env:
+          CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+
+  fuzz:
+    name: Short fuzz run
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust and cargo-fuzz
+        run: |
+          rustup toolchain install nightly-2026-12-13 --profile minimal
+          rustup default nightly-2026-12-13
+          cargo install cargo-fuzz --version 0.13.2 --locked
+      - name: Build every target
+        run: cargo fuzz build -s none
+      - name: Run each target for 60 seconds
+        run: |
+          mkdir logs
+          declare -A pids
+          for target in $(cargo fuzz list); do
+            cargo fuzz run -s none "$target" -- -max_total_time=60 -timeout=30 > "logs/$target" 2>&1 &
+            pids[$target]=$!
+          done
+          [ ${#pids[@]} -gt 0 ]
+          failed=0
+          for target in "${!pids[@]}"; do
+            if wait "${pids[$target]}"; then
+              echo "$target passed: $(grep DONE "logs/$target")"
+            else
+              failed=1
+              echo "::error::$target failed"
+              tail -n 60 "logs/$target"
+            fi
+          done
+          # The input that failed, to save with `base64 -d` and pass to `cargo fuzz run`.
+          find fuzz/artifacts -type f -size -64k -print -exec base64 {} \;
+          exit $failed
