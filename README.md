@@ -129,7 +129,7 @@ The compressor and decompressor started as a port from the standard library of t
 
 `Deflater::matching_blood()` still writes the same bytes as Blood v0.0.22. Blood numbers its levels differently: its levels 0 to 9 are 0, 2, 1, 3, 4, 6, 7, 8, 9 and 10 here. To check this against Blood itself, build the program in `parity/` and run `bash parity/run.sh PATH_TO_BINARY`.
 
-This project is independent of Blood and its authors. Up to version 0.2.0 it was called `blood-deflate`.
+This project is independent of Blood and its authors.
 
 ## License
 
