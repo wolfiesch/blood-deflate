@@ -150,6 +150,10 @@ pub fn parse() -> Result<Options, lexopt::Error> {
     if options.files.is_empty() {
         options.files.push("-".into());
     }
+    // On several threads the library's next level costs little time, and its files are smaller.
+    if options.level == 6 {
+        options.level = 7;
+    }
     if options.threads == 0 {
         options.threads = thread::available_parallelism().map_or(1, |cores| cores.get());
     }

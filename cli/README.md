@@ -15,6 +15,6 @@ To use it in place of gzip, link it under the names `gzip`, `gunzip` and `zcat` 
 
 ## Differences from GNU gzip
 
-- **More levels.** `-0` stores without compressing, and `--level 10` gives the smallest files, slowly.
+- **More levels.** `-0` stores without compressing, and `--level 10` gives the smallest files, slowly. `-6`, the default, and `-7` are the same: both use level 7 of blood-deflate.
 - **Decompression** decodes on one thread and writes on another. More threads do not help.
 - **Not supported:** `.Z` and `.zip` files, `--rsyncable`, `--ascii`, and the date and checksum columns of `-lv`.
