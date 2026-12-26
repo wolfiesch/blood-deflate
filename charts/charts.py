@@ -4,7 +4,7 @@
     python3 charts/charts.py VERSION RUN [RUN]
 
 VERSION is the measured release. Each RUN is a folder in bench/results, one per machine.
-Writes speed.svg, tradeoff.svg and engines.svg beside this script.
+Writes speed.svg, tradeoff.svg, engines.svg and silesia.svg beside this script.
 """
 import collections
 import json
@@ -92,13 +92,13 @@ def line(x1, y1, x2, y2, kind):
     return f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" class="{kind}"/>'
 
 
-def write(name, height, title, desc, body):
+def write(name, height, title, desc, body, extra_style=""):
     path = Path(__file__).with_name(f"{name}.svg")
     size = f'viewBox="0 0 840 {height}" width="840" height="{height}"'
     path.write_text("\n".join([
         f'<svg xmlns="http://www.w3.org/2000/svg" {size} role="img" aria-labelledby="{name}-title {name}-desc">',
         f'<title id="{name}-title">{escape(title)}</title>', f'<desc id="{name}-desc">{escape(desc)}</desc>',
-        f"<style>{STYLE}</style>", f'<rect x="0.5" y="0.5" width="839" height="{height - 1}" rx="8" class="card"/>',
+        f"<style>{STYLE}{extra_style}</style>", f'<rect x="0.5" y="0.5" width="839" height="{height - 1}" rx="8" class="card"/>',
         *body, "</svg>", ""]))
     print(path)
 
@@ -134,54 +134,152 @@ def speed(runs, note):
     write("speed", y + 30, title, " ".join(desc), body)
 
 
-def tradeoff(runs, note):
-    left, width, top, height = [68, 484], 320, 124, 280
-    # Where each name goes from the dot of one level, clear of every line.
-    names = {"ferroflate": (6, 12, -4), "sirocco": (1, 2, 20), "zlib-rs": (1, 10, 5), "miniz": (1, 10, 5)}
-    title = "Compression: speed against file size"
+# Different shapes for engines that often produce nearly identical sizes.
+MARKS = {
+    "ferroflate": ("circle", "#c4302b"), "sirocco": ("circle", "#3478b6"),
+    "zlib-rs": ("square", "#8759ad"), "miniz": ("diamond", "#657584"),
+    "zlib-ng": ("cross", "#168577"), "deflate-turbo": ("diamond", "#11796e"),
+    "zune-inflate": ("circle", "#af743a"), "zenflate": ("triangle", "#5475ae"),
+    "zflate": ("square", "#b26680"), "giong-flate": ("cross", "#735b94"),
+    "fdeflate": ("triangle", "#95642a"), "libdeflate": ("cross", "#476579"),
+}
+SHAPES = {
+    "circle": '<circle r="4.5"/>',
+    "square": '<rect x="-4" y="-4" width="8" height="8"/>',
+    "diamond": '<path d="M0 -6 L6 0 0 6 -6 0Z"/>',
+    "triangle": '<path d="M0 -6 L5 4 -5 4Z"/>',
+    "cross": '<path d="M-5 -1.5 H-1.5 V-5 H1.5 V-1.5 H5 V1.5 H1.5 V5 H-1.5 V1.5 H-5Z"/>',
+}
+PLOT_STYLE = """
+.dot { stroke: #fff; stroke-width: 0.8 }
+.path { stroke-width: 1.5; opacity: 0.48 }
+.ring, .front { fill: none; stroke: #334155; stroke-width: 1.6 }
+.front { stroke-dasharray: 4 4; stroke-width: 1.2 }
+.label { paint-order: stroke; stroke: #fff; stroke-width: 4; stroke-linejoin: round }
+@media (prefers-color-scheme: dark) {
+  .dot { stroke: #0d1117; filter: brightness(1.4) }
+  .path { filter: brightness(1.4) }
+  .label { stroke: #0d1117 }
+  .ring, .front { stroke: #cbd5e1 }
+}
+"""
+
+def mark(x, y, engine, on_front=False, hint=""):
+    shape, color = MARKS[engine]
+    ring = '<circle r="7.5" class="ring"/>' if on_front else ""
+    title = f"<title>{escape(hint)}</title>" if hint else ""
+    return (f'<g transform="translate({x:.2f} {y:.2f})" style="--c:{color}" class="dot">'
+            f'{title}{ring}{SHAPES[shape]}</g>')
+
+def compression(cases, names, silesia):
+    """Compare identical input bytes. Keep the output byte counts exact for dominance."""
+    points = {}
+    inputs = None
+    for engine in names:
+        for level in ([1] if engine == "fdeflate" else LEVELS):
+            done = cases[engine, "encode", level] if silesia else files(cases, engine, level)
+            raw = {f: size for f, (_, size, _) in done.items()}
+            if inputs is None:
+                inputs = raw
+            if not raw or raw != inputs:
+                raise ValueError(f"unmatched inputs for {engine} level {level}")
+            speed = statistics.geometric_mean(size * 1000 / ns for ns, size, _ in done.values())
+            points[engine, level] = speed, sum(made for _, _, made in done.values())
+    return points, sum(inputs.values())
+
+def frontier(points):
+    """Keep exact ties. A point must be strictly better on at least one axis to dominate."""
+    return {key for key, (speed, size) in points.items()
+            if not any(v >= speed and n <= size and (v > speed or n < size) for v, n in points.values())}
+
+def tradeoff(runs, version, silesia=False):
+    names = ALL if silesia else ENGINES | {"zlib-ng": ALL["zlib-ng"]}
+    panels = [compression(cases, names, silesia) for _, _, cases in runs]
+    title = "Compression: " + ("12 engines on Silesia" if silesia else "5 engines on 84 real files")
     body = [text(24, 36, title, "title"),
-            text(24, 58, "The dots are levels 9, 6 and 1, from left to right. Right is faster, up is smaller output.", "soft")]
-    panels, desc = [], []
-    for cpu, _, cases in runs:
-        points = {}
-        for engine in ENGINES:
-            for level in LEVELS:
-                done = files(cases, engine, level).values()
-                points[engine, level] = (statistics.geometric_mean(raw / ns * 1000 for ns, raw, _ in done),
-                                         100 * (1 - sum(made for *_, made in done) / sum(raw for _, raw, _ in done)))
-        panels.append((cpu, points))
-    rates = [p[0] for _, points in panels for p in points.values()]
-    saved = [p[1] for _, points in panels for p in points.values()]
-    lo, hi = math.log(min(rates) / 1.3), math.log(max(rates) * 1.3)
-    bottom, ceiling = math.floor(min(saved)) - 1, math.ceil(max(saved)) + 1
-    for x, (cpu, points) in zip(left, panels):
-        def across(rate, x=x):
-            return x + (math.log(rate) - lo) / (hi - lo) * width
+            text(24, 60, "Right is faster. Up is smaller. Rings mark the Pareto frontier across the tested settings.", "soft")]
+    desc = []
+    # Two magnifications keep the closely spaced high levels legible. All rows share the speed axis.
+    ticks = [25, 50, 100, 200, 500, 1000, 2000] if silesia else [40, 60, 100, 200, 400, 600, 1000]
+    bands = []
+    for levels, top, height in [((9, 6), 140, 168), ((1,), 356, 128)]:
+        values = [100 * (1 - size / total) for points, total in panels
+                  for (engine, level), (_, size) in points.items() if level in levels and engine != "fdeflate"]
+        step = next(s for s in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20) if max(values) - min(values) <= 5 * s)
+        bottom = (math.floor(min(values) / step) - 0.5) * step
+        ceiling = (math.ceil(max(values) / step) + 0.5) * step
+        bands.append((levels, top, height, bottom, ceiling, step))
+    rates = [speed for points, _ in panels for speed, _ in points.values()]
+    lo = math.log(min(min(rates), ticks[0]) / 1.14)
+    hi = math.log(max(max(rates), ticks[-1]) * 1.14)
+    width = 332 if len(runs) == 2 else 744
+    base = 540 if silesia else 484
+    for x, (cpu, rounds, _), (points, total) in zip([68, 480], runs, panels):
+        def across(speed):
+            return x + width * (math.log(speed) - lo) / (hi - lo)
 
-        def down(part):
-            return top + (ceiling - part) / (ceiling - bottom) * height
-
-        body += [text(x, 90, cpu, "head"), text(x, 110, "Space saved", "soft small")]
-        for part in range(bottom + bottom % 2, ceiling + 1, 2):
-            body += [line(x, down(part), x + width, down(part), "grid"), text(x - 8, down(part) + 4, f"{part}%", "soft small", "end")]
-        for rate in [10, 20, 50, 100, 200, 500, 1000]:
-            if lo < math.log(rate) < hi:
-                body += [line(across(rate), top, across(rate), top + height, "grid"),
-                         text(across(rate), top + height + 18, str(rate), "soft small", "middle")]
-        body += [line(x, top + height, x + width, top + height, "axis"),
-                 text(x + width / 2, top + height + 38, "MB/s of input (log scale)", "soft small", "middle")]
-        for engine, name in reversed(ENGINES.items()):
-            at = [(across(points[engine, l][0]), down(points[engine, l][1])) for l in LEVELS]
-            body.append(f'<polyline points="{" ".join(f"{a:.1f},{b:.1f}" for a, b in at)}" class="path {engine}"/>')
-            body += [f'<circle cx="{a:.1f}" cy="{b:.1f}" r="4.5" class="dot {engine}"/>' for a, b in at]
-            level, dx, dy = names[engine]
-            a, b = at[LEVELS.index(level)]
-            body.append(text(a + dx, b + dy, name, "ferroflate" if engine == "ferroflate" else "small"))
-            desc.append(f"{cpu}, {name}: " + ", ".join(
-                f"level {l} {points[engine, l][0]:.0f} MB/s and {points[engine, l][1]:.1f}% saved" for l in LEVELS) + ".")
-    y = top + height + 70
-    body.append(text(24, y, note, "soft small"))
-    write("tradeoff", y + 18, title, " ".join(desc), body)
+        body += [text(x, 96, cpu, "head"), text(x + width, 96, f"{rounds} rounds", "soft small", "end")]
+        best = frontier(points)
+        saved = {key: 100 * (1 - size / total) for key, (_, size) in points.items()}
+        positions = {}
+        for levels, top, height, bottom, ceiling, step in bands:
+            label = "Level 1" if levels == (1,) else "Levels 9 and 6"
+            body.append(text(x, top - 12, f"{label}  ·  space saved", "soft small"))
+            for j in range(math.ceil(bottom / step), math.floor(ceiling / step) + 1):
+                part = j * step
+                y = top + height * (ceiling - part) / (ceiling - bottom)
+                body += [line(x, y, x + width, y, "grid"), text(x - 8, y + 4, f"{part:g}%", "soft small", "end")]
+            for tick in ticks:
+                a = across(tick)
+                body.append(line(a, top, a, top + height, "grid"))
+            for key, part in saved.items():
+                engine, level = key
+                if level in levels and engine != "fdeflate":
+                    positions[key] = across(points[key][0]), top + height * (ceiling - part) / (ceiling - bottom)
+            if 9 in levels:
+                for engine in names:
+                    if engine != "fdeflate":
+                        a, b = positions[engine, 9]
+                        c, d = positions[engine, 6]
+                        body.append(f'<path d="M{a:.2f} {b:.2f} L{c:.2f} {d:.2f}" class="path" style="--c:{MARKS[engine][1]}"/>')
+            row = sorted(positions[k] for k in best if k[1] in levels and k[0] != "fdeflate")
+            for (a, b), (c, d) in zip(row, row[1:]):
+                body.append(f'<path d="M{a:.2f} {b:.2f} V{d:.2f} H{c:.2f}" class="front"/>')
+        if silesia:
+            # fdeflate expands this corpus. Show its exact position on a separate, labeled row.
+            key = "fdeflate", 1
+            positions[key] = across(points[key][0]), 520
+            body += [line(x, 520, x + width, 520, "grid"),
+                     text(x - 8, 524, f"{saved[key]:.1f}%", "soft small", "end")]
+        for key in sorted(points, key=lambda k: k in best):
+            engine, level = key
+            a, b = positions[key]
+            name = names[engine] + (f" {level}" if engine != "fdeflate" else " (single setting)")
+            hint = f"{name}: {points[key][0]:.1f} MB/s, {saved[key]:.3f}% saved"
+            if key in best:
+                hint += " (Pareto frontier)"
+            desc.append(f"{cpu}, {hint}.")
+            body.append(mark(a, b, engine, key in best, hint))
+            if key in best:
+                left = engine == "fdeflate" or a + 84 > x + width
+                dy = 4
+                if level == 1 and engine != "fdeflate":
+                    dy = 16 if silesia and engine == "ferroflate" else -8
+                body.append(text(a + (-12 if left else 12), b + dy, name,
+                                 "label small " + ("ferroflate" if engine == "ferroflate" else "head"),
+                                 "end" if left else "start"))
+        body.append(line(x, base, x + width, base, "axis"))
+        for tick in ticks:
+            body.append(text(across(tick), base + 20, str(tick), "soft small", "middle"))
+        body.append(text(x + width / 2, base + 44, "Input MB/s (log scale)", "soft small", "middle"))
+    body.append(line(24, base + 64, 816, base + 64, "grid"))
+    cols = 6 if silesia else 5
+    for i, (engine, name) in enumerate(names.items()):
+        a, b = 32 + i % cols * (792 / cols), base + 88 + 24 * (i // cols)
+        body += [mark(a, b, engine), text(a + 12, b + 4, name, "ferroflate" if engine == "ferroflate" else "small")]
+    note = f"ferroflate {version}, 1 thread. Lines pair levels 9 and 6. Each row has its own vertical scale."
+    body.append(text(24, b + 32, note, "soft small"))
+    write("silesia" if silesia else "tradeoff", b + 52, title, " ".join(desc), body, PLOT_STYLE)
 
 
 def engines(folders, version):
@@ -239,6 +337,7 @@ def engines(folders, version):
              text(24, y + 30, f"fdeflate has a single compression level, shown as level 1. ferroflate {version}, Rust {', '.join(sorted(rust))}, 1 thread.", "soft small"),
              text(24, y + 48, f"Geometric mean over 12 files, {rounds}.", "soft small")]
     write("engines", y + 66, title, " ".join(desc), body)
+    tradeoff(runs, version, silesia=True)
 
 
 def main():
@@ -251,7 +350,7 @@ def main():
     note = (f"ferroflate {sys.argv[1]} through flate2, {count.pop()} real files (packages, ZIP files and PNG images), "
             f"1 thread, {rounds} rounds.")
     speed(runs, note)
-    tradeoff(runs, note)
+    tradeoff(runs, sys.argv[1])
     engines([Path(run) for run in sys.argv[2:]], sys.argv[1])
 
 

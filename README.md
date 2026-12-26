@@ -15,8 +15,6 @@ This crate is new, and the API may still change.
 
 ![Speed relative to miniz_oxide on 84 files. Of the four Rust engines shown, ferroflate is fastest on average at decompression and at levels 1, 6 and 9 on both machines.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/speed.svg)
 
-![Compression speed against space saved at levels 1, 6 and 9 for ferroflate, sirocco, zlib-rs and miniz_oxide on both machines.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/tradeoff.svg)
-
 How many times as fast ferroflate 0.2.2 is as three other Rust engines through [flate2](https://github.com/rust-lang/flate2-rs). Each speed is a geometric mean over 24 packages, 24 ZIP files and 36 PNG images. The percentages compare total output sizes.
 
 | | | miniz_oxide (flate2's default) | zlib-rs | sirocco |
@@ -32,11 +30,19 @@ How many times as fast ferroflate 0.2.2 is as three other Rust engines through [
 
 At level 9, sirocco compresses 12 of the 36 PNGs and 3 of the 24 ZIP files faster on the Ryzen. On the M1 it wins on 13 PNGs and 5 ZIP files. One spreadsheet lifts ferroflate's ZIP average from 1.16x to 1.23x on the Ryzen and from 1.09x to 1.15x on the M1.
 
+### Compression speed and size
+
+![Speed and space saved on 84 files by ferroflate, sirocco, zlib-rs, miniz_oxide and zlib-ng on Ryzen and M1.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/tradeoff.svg)
+
+Each point is one engine at one compression level. A ring marks a setting on the Pareto frontier: no other tested setting on that machine is faster without making the output larger, or smaller without taking longer. The plots use the geometric mean of per-file speeds and the percentage of uncompressed input bytes saved overall.
+
 ### All twelve engines
 
 ![Speed relative to miniz_oxide on Silesia. On whole files, ferroflate leads at decompression and at compression levels 6 and 9. For 4 KiB pieces, zflate decompresses fastest on the Ryzen and libdeflate on the M1.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/engines.svg)
 
-This chart uses the 12 Silesia files, so its numbers differ from the ones above. ferroflate, sirocco, zlib-rs, miniz_oxide and zlib-ng run through flate2. The benchmark calls deflate-turbo, zune-inflate, zenflate, zflate, giong-flate, fdeflate and libdeflate directly. zune-inflate's times include allocating a new buffer on each call.
+![Compression speed and space saved by all twelve engines on whole Silesia files. The single fdeflate setting expands the data and appears on a separate row.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/silesia.svg)
+
+These charts use the 12 Silesia files, so their numbers differ from the ones above. ferroflate, sirocco, zlib-rs, miniz_oxide and zlib-ng run through flate2. The benchmark calls deflate-turbo, zune-inflate, zenflate, zflate, giong-flate, fdeflate and libdeflate directly. zune-inflate's times include allocating a new buffer on each call.
 
 - **Whole files.** Across both machines, ferroflate decompresses 1.13 to 3.68 times as fast as the other eleven engines. Against the ten with levels 6 and 9, it compresses 1.47 to 6.22 times as fast at level 6 and 1.27 to 6.44 times as fast at level 9.
 - **Level 1.** fdeflate has one fast level designed for PNG data. On Silesia, it runs about 2.5 times as fast as ferroflate but writes 3.5 times as many bytes. The same level can mean a different amount of work in each engine.
