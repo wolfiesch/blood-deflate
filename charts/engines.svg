@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 956" width="840" height="956" role="img" aria-labelledby="engines-title engines-desc">
+<title id="engines-title">ferroflate and five more Rust engines</title>
+<desc id="engines-desc">AMD Ryzen 9 9950X3D, Decompress: ferroflate 3.41x; deflate-turbo 1.85x; zune-inflate 1.26x; zenflate 1.97x; zflate 3.01x; giong-flate 2.21x. AMD Ryzen 9 9950X3D, Compress, level 1: ferroflate 2.22x, -13.7%; deflate-turbo 1.35x, -16.1%; zune-inflate 1.21x, -10.8%; zenflate 1.01x, -16.1%; zflate 1.12x, -16.1%; giong-flate 1.15x, -9.9%. AMD Ryzen 9 9950X3D, Compress, level 6: ferroflate 6.22x, +0.7%; deflate-turbo 3.57x, -0.9%; zune-inflate 2.39x, -0.9%; zenflate 3.41x, -0.9%; zflate 3.15x, -0.9%; giong-flate 2.56x, -0.8%. AMD Ryzen 9 9950X3D, Compress, level 9: ferroflate 6.44x, -2.8%; deflate-turbo 3.22x, -1.6%; zune-inflate 1.79x, -1.6%; zenflate 3.12x, -1.6%; zflate 2.21x, -1.6%; giong-flate 1.93x, -1.5%. AMD Ryzen 9 9950X3D, Decompress 4 KiB pieces: ferroflate 1.98x; deflate-turbo 1.60x; zune-inflate 1.55x; zenflate 1.79x; zflate 2.15x; giong-flate 1.65x. Apple M1, Decompress: ferroflate 3.68x; deflate-turbo 2.30x; zune-inflate 1.44x; zenflate 2.49x; zflate 2.46x; giong-flate 2.44x. Apple M1, Compress, level 1: ferroflate 2.12x, -13.7%; deflate-turbo 1.28x, -16.1%; zune-inflate 1.10x, -10.8%; zenflate 0.98x, -16.1%; zflate 1.07x, -16.1%; giong-flate 1.10x, -9.9%. Apple M1, Compress, level 6: ferroflate 4.89x, +0.7%; deflate-turbo 2.82x, -0.9%; zune-inflate 1.91x, -0.9%; zenflate 2.70x, -0.9%; zflate 2.62x, -0.9%; giong-flate 2.13x, -0.8%. Apple M1, Compress, level 9: ferroflate 4.93x, -2.8%; deflate-turbo 2.50x, -1.6%; zune-inflate 1.47x, -1.6%; zenflate 2.25x, -1.6%; zflate 1.78x, -1.6%; giong-flate 1.69x, -1.5%. Apple M1, Decompress 4 KiB pieces: ferroflate 2.19x; deflate-turbo 1.74x; zune-inflate 1.47x; zenflate 1.94x; zflate 2.09x; giong-flate 1.65x.</desc>
+<style>
+text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
+.title { font-size: 18px; font-weight: 600 }
+.head { font-weight: 600 }
+.small { font-size: 12px }
+.soft { fill: #59636e }
+.card { fill: #ffffff; stroke: #d1d9e0 }
+.grid { stroke: #e4e8ec }
+.axis { stroke: #818b98 }
+.ferroflate { --c: #c4302b }
+.sirocco { --c: #57606a }
+.zlib-rs { --c: #8c959f }
+.miniz { --c: #b9c0c8 }
+.bar, .dot { fill: var(--c) }
+.path { stroke: var(--c); fill: none; stroke-width: 2 }
+text.ferroflate { fill: #c4302b; font-weight: 600 }
+@media (prefers-color-scheme: dark) {
+  text { fill: #f0f6fc }
+  .soft { fill: #9198a1 }
+  .card { fill: #0d1117; stroke: #3d444d }
+  .grid { stroke: #262c34 }
+  .axis { stroke: #656c76 }
+  .ferroflate { --c: #ff6a60 }
+  .sirocco { --c: #b1bac4 }
+  .zlib-rs { --c: #7d8590 }
+  .miniz { --c: #545d68 }
+  text.ferroflate { fill: #ff6a60 }
+}
+</style>
+<rect x="0.5" y="0.5" width="839" height="955" rx="8" class="card"/>
+<text x="24.0" y="36.0" class="title" text-anchor="start">ferroflate and five more Rust engines</text>
+<text x="24.0" y="58.0" class="soft" text-anchor="start">How many times as fast as miniz_oxide on the Silesia files. Longer bars are faster.</text>
+<text x="24.0" y="76.0" class="soft" text-anchor="start">For compression, the percentage compares the output size with miniz_oxide&#x27;s. Below zero is smaller.</text>
+<text x="136.0" y="108.0" class="head" text-anchor="start">AMD Ryzen 9 9950X3D</text>
+<text x="24.0" y="140.0" class="head" text-anchor="start">Decompress</text>
+<line x1="170.1" y1="147.0" x2="170.1" y2="267.0" class="axis"/>
+<text x="24.0" y="161.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="150" width="116.4" height="14" rx="2" class="bar ferroflate"/>
+<text x="258.4" y="161.0" class="ferroflate" text-anchor="start">3.41x</text>
+<text x="24.0" y="181.0" class="" text-anchor="start">deflate-turbo</text>
+<rect x="136" y="170" width="63.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="205.3" y="181.0" class="soft" text-anchor="start">1.85x</text>
+<text x="24.0" y="201.0" class="" text-anchor="start">zune-inflate</text>
+<rect x="136" y="190" width="42.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="184.9" y="201.0" class="soft" text-anchor="start">1.26x</text>
+<text x="24.0" y="221.0" class="" text-anchor="start">zenflate</text>
+<rect x="136" y="210" width="67.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="209.2" y="221.0" class="soft" text-anchor="start">1.97x</text>
+<text x="24.0" y="241.0" class="" text-anchor="start">zflate</text>
+<rect x="136" y="230" width="102.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="244.9" y="241.0" class="soft" text-anchor="start">3.01x</text>
+<text x="24.0" y="261.0" class="" text-anchor="start">giong-flate</text>
+<rect x="136" y="250" width="75.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="217.5" y="261.0" class="soft" text-anchor="start">2.21x</text>
+<text x="24.0" y="296.0" class="head" text-anchor="start">Compress, level 1</text>
+<line x1="170.1" y1="303.0" x2="170.1" y2="423.0" class="axis"/>
+<text x="24.0" y="317.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="306" width="75.9" height="14" rx="2" class="bar ferroflate"/>
+<text x="217.9" y="317.0" class="ferroflate" text-anchor="start">2.22x, -13.7%</text>
+<text x="24.0" y="337.0" class="" text-anchor="start">deflate-turbo</text>
+<rect x="136" y="326" width="46.0" height="14" rx="2" class="bar zlib-rs"/>
+<text x="188.0" y="337.0" class="soft" text-anchor="start">1.35x, -16.1%</text>
+<text x="24.0" y="357.0" class="" text-anchor="start">zune-inflate</text>
+<rect x="136" y="346" width="41.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="183.2" y="357.0" class="soft" text-anchor="start">1.21x, -10.8%</text>
+<text x="24.0" y="377.0" class="" text-anchor="start">zenflate</text>
+<rect x="136" y="366" width="34.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="176.5" y="377.0" class="soft" text-anchor="start">1.01x, -16.1%</text>
+<text x="24.0" y="397.0" class="" text-anchor="start">zflate</text>
+<rect x="136" y="386" width="38.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="180.2" y="397.0" class="soft" text-anchor="start">1.12x, -16.1%</text>
+<text x="24.0" y="417.0" class="" text-anchor="start">giong-flate</text>
+<rect x="136" y="406" width="39.4" height="14" rx="2" class="bar zlib-rs"/>
+<text x="181.4" y="417.0" class="soft" text-anchor="start">1.15x, -9.9%</text>
+<text x="24.0" y="452.0" class="head" text-anchor="start">Compress, level 6</text>
+<line x1="170.1" y1="459.0" x2="170.1" y2="579.0" class="axis"/>
+<text x="24.0" y="473.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="462" width="212.4" height="14" rx="2" class="bar ferroflate"/>
+<text x="354.4" y="473.0" class="ferroflate" text-anchor="start">6.22x, +0.7%</text>
+<text x="24.0" y="493.0" class="" text-anchor="start">deflate-turbo</text>
+<rect x="136" y="482" width="121.8" height="14" rx="2" class="bar zlib-rs"/>
+<text x="263.8" y="493.0" class="soft" text-anchor="start">3.57x, -0.9%</text>
+<text x="24.0" y="513.0" class="" text-anchor="start">zune-inflate</text>
+<rect x="136" y="502" width="81.7" height="14" rx="2" class="bar zlib-rs"/>
+<text x="223.7" y="513.0" class="soft" text-anchor="start">2.39x, -0.9%</text>
+<text x="24.0" y="533.0" class="" text-anchor="start">zenflate</text>
+<rect x="136" y="522" width="116.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="258.3" y="533.0" class="soft" text-anchor="start">3.41x, -0.9%</text>
+<text x="24.0" y="553.0" class="" text-anchor="start">zflate</text>
+<rect x="136" y="542" width="107.7" height="14" rx="2" class="bar zlib-rs"/>
+<text x="249.7" y="553.0" class="soft" text-anchor="start">3.15x, -0.9%</text>
+<text x="24.0" y="573.0" class="" text-anchor="start">giong-flate</text>
+<rect x="136" y="562" width="87.6" height="14" rx="2" class="bar zlib-rs"/>
+<text x="229.6" y="573.0" class="soft" text-anchor="start">2.56x, -0.8%</text>
+<text x="24.0" y="608.0" class="head" text-anchor="start">Compress, level 9</text>
+<line x1="170.1" y1="615.0" x2="170.1" y2="735.0" class="axis"/>
+<text x="24.0" y="629.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="618" width="220.0" height="14" rx="2" class="bar ferroflate"/>
+<text x="362.0" y="629.0" class="ferroflate" text-anchor="start">6.44x, -2.8%</text>
+<text x="24.0" y="649.0" class="" text-anchor="start">deflate-turbo</text>
+<rect x="136" y="638" width="110.1" height="14" rx="2" class="bar zlib-rs"/>
+<text x="252.1" y="649.0" class="soft" text-anchor="start">3.22x, -1.6%</text>
+<text x="24.0" y="669.0" class="" text-anchor="start">zune-inflate</text>
+<rect x="136" y="658" width="61.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="203.3" y="669.0" class="soft" text-anchor="start">1.79x, -1.6%</text>
+<text x="24.0" y="689.0" class="" text-anchor="start">zenflate</text>
+<rect x="136" y="678" width="106.4" height="14" rx="2" class="bar zlib-rs"/>
+<text x="248.4" y="689.0" class="soft" text-anchor="start">3.12x, -1.6%</text>
+<text x="24.0" y="709.0" class="" text-anchor="start">zflate</text>
+<rect x="136" y="698" width="75.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="217.5" y="709.0" class="soft" text-anchor="start">2.21x, -1.6%</text>
+<text x="24.0" y="729.0" class="" text-anchor="start">giong-flate</text>
+<rect x="136" y="718" width="65.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="207.9" y="729.0" class="soft" text-anchor="start">1.93x, -1.5%</text>
+<text x="24.0" y="764.0" class="head" text-anchor="start">Decompress 4 KiB pieces</text>
+<line x1="170.1" y1="771.0" x2="170.1" y2="891.0" class="axis"/>
+<text x="24.0" y="785.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="774" width="67.5" height="14" rx="2" class="bar ferroflate"/>
+<text x="209.5" y="785.0" class="ferroflate" text-anchor="start">1.98x</text>
+<text x="24.0" y="805.0" class="" text-anchor="start">deflate-turbo</text>
+<rect x="136" y="794" width="54.7" height="14" rx="2" class="bar zlib-rs"/>
+<text x="196.7" y="805.0" class="soft" text-anchor="start">1.60x</text>
+<text x="24.0" y="825.0" class="" text-anchor="start">zune-inflate</text>
+<rect x="136" y="814" width="52.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="194.9" y="825.0" class="soft" text-anchor="start">1.55x</text>
+<text x="24.0" y="845.0" class="" text-anchor="start">zenflate</text>
+<rect x="136" y="834" width="61.1" height="14" rx="2" class="bar zlib-rs"/>
+<text x="203.1" y="845.0" class="soft" text-anchor="start">1.79x</text>
+<text x="24.0" y="865.0" class="" text-anchor="start">zflate</text>
+<rect x="136" y="854" width="73.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="215.5" y="865.0" class="soft" text-anchor="start">2.15x</text>
+<text x="24.0" y="885.0" class="" text-anchor="start">giong-flate</text>
+<rect x="136" y="874" width="56.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="198.2" y="885.0" class="soft" text-anchor="start">1.65x</text>
+<text x="492.0" y="108.0" class="head" text-anchor="start">Apple M1</text>
+<line x1="526.1" y1="147.0" x2="526.1" y2="267.0" class="axis"/>
+<rect x="492" y="150" width="125.5" height="14" rx="2" class="bar ferroflate"/>
+<text x="623.5" y="161.0" class="ferroflate" text-anchor="start">3.68x</text>
+<rect x="492" y="170" width="78.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="576.5" y="181.0" class="soft" text-anchor="start">2.30x</text>
+<rect x="492" y="190" width="49.1" height="14" rx="2" class="bar zlib-rs"/>
+<text x="547.1" y="201.0" class="soft" text-anchor="start">1.44x</text>
+<rect x="492" y="210" width="84.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="582.9" y="221.0" class="soft" text-anchor="start">2.49x</text>
+<rect x="492" y="230" width="83.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="581.9" y="241.0" class="soft" text-anchor="start">2.46x</text>
+<rect x="492" y="250" width="83.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="581.2" y="261.0" class="soft" text-anchor="start">2.44x</text>
+<line x1="526.1" y1="303.0" x2="526.1" y2="423.0" class="axis"/>
+<rect x="492" y="306" width="72.4" height="14" rx="2" class="bar ferroflate"/>
+<text x="570.4" y="317.0" class="ferroflate" text-anchor="start">2.12x, -13.7%</text>
+<rect x="492" y="326" width="43.8" height="14" rx="2" class="bar zlib-rs"/>
+<text x="541.8" y="337.0" class="soft" text-anchor="start">1.28x, -16.1%</text>
+<rect x="492" y="346" width="37.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="535.5" y="357.0" class="soft" text-anchor="start">1.10x, -10.8%</text>
+<rect x="492" y="366" width="33.6" height="14" rx="2" class="bar zlib-rs"/>
+<text x="531.6" y="377.0" class="soft" text-anchor="start">0.98x, -16.1%</text>
+<rect x="492" y="386" width="36.4" height="14" rx="2" class="bar zlib-rs"/>
+<text x="534.4" y="397.0" class="soft" text-anchor="start">1.07x, -16.1%</text>
+<rect x="492" y="406" width="37.6" height="14" rx="2" class="bar zlib-rs"/>
+<text x="535.6" y="417.0" class="soft" text-anchor="start">1.10x, -9.9%</text>
+<line x1="526.1" y1="459.0" x2="526.1" y2="579.0" class="axis"/>
+<rect x="492" y="462" width="167.0" height="14" rx="2" class="bar ferroflate"/>
+<text x="665.0" y="473.0" class="ferroflate" text-anchor="start">4.89x, +0.7%</text>
+<rect x="492" y="482" width="96.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="594.3" y="493.0" class="soft" text-anchor="start">2.82x, -0.9%</text>
+<rect x="492" y="502" width="65.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="563.2" y="513.0" class="soft" text-anchor="start">1.91x, -0.9%</text>
+<rect x="492" y="522" width="92.2" height="14" rx="2" class="bar zlib-rs"/>
+<text x="590.2" y="533.0" class="soft" text-anchor="start">2.70x, -0.9%</text>
+<rect x="492" y="542" width="89.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="587.5" y="553.0" class="soft" text-anchor="start">2.62x, -0.9%</text>
+<rect x="492" y="562" width="72.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="570.9" y="573.0" class="soft" text-anchor="start">2.13x, -0.8%</text>
+<line x1="526.1" y1="615.0" x2="526.1" y2="735.0" class="axis"/>
+<rect x="492" y="618" width="168.3" height="14" rx="2" class="bar ferroflate"/>
+<text x="666.3" y="629.0" class="ferroflate" text-anchor="start">4.93x, -2.8%</text>
+<rect x="492" y="638" width="85.5" height="14" rx="2" class="bar zlib-rs"/>
+<text x="583.5" y="649.0" class="soft" text-anchor="start">2.50x, -1.6%</text>
+<rect x="492" y="658" width="50.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="548.3" y="669.0" class="soft" text-anchor="start">1.47x, -1.6%</text>
+<rect x="492" y="678" width="76.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="574.9" y="689.0" class="soft" text-anchor="start">2.25x, -1.6%</text>
+<rect x="492" y="698" width="60.9" height="14" rx="2" class="bar zlib-rs"/>
+<text x="558.9" y="709.0" class="soft" text-anchor="start">1.78x, -1.6%</text>
+<rect x="492" y="718" width="57.8" height="14" rx="2" class="bar zlib-rs"/>
+<text x="555.8" y="729.0" class="soft" text-anchor="start">1.69x, -1.5%</text>
+<line x1="526.1" y1="771.0" x2="526.1" y2="891.0" class="axis"/>
+<rect x="492" y="774" width="74.8" height="14" rx="2" class="bar ferroflate"/>
+<text x="572.8" y="785.0" class="ferroflate" text-anchor="start">2.19x</text>
+<rect x="492" y="794" width="59.4" height="14" rx="2" class="bar zlib-rs"/>
+<text x="557.4" y="805.0" class="soft" text-anchor="start">1.74x</text>
+<rect x="492" y="814" width="50.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="548.3" y="825.0" class="soft" text-anchor="start">1.47x</text>
+<rect x="492" y="834" width="66.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="564.3" y="845.0" class="soft" text-anchor="start">1.94x</text>
+<rect x="492" y="854" width="71.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="569.3" y="865.0" class="soft" text-anchor="start">2.09x</text>
+<rect x="492" y="874" width="56.3" height="14" rx="2" class="bar zlib-rs"/>
+<text x="554.3" y="885.0" class="soft" text-anchor="start">1.65x</text>
+<text x="24.0" y="920.0" class="soft small" text-anchor="start">ferroflate 0.2.2 through flate2, the other five called directly. Rust 1.100.0, 1 thread.</text>
+<text x="24.0" y="938.0" class="soft small" text-anchor="start">Geometric mean over 12 files, 10 rounds on the AMD Ryzen 9 9950X3D and 8 rounds on the Apple M1.</text>
+</svg>

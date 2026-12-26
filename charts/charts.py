@@ -4,7 +4,7 @@
     python3 charts/charts.py VERSION RUN [RUN]
 
 VERSION is the measured release. Each RUN is a folder in bench/results, one per machine.
-Writes speed.svg and tradeoff.svg beside this script.
+Writes speed.svg, tradeoff.svg and engines.svg beside this script.
 """
 import collections
 import json
@@ -18,6 +18,8 @@ from pathlib import Path
 ENGINES = {"ferroflate": "ferroflate", "sirocco": "sirocco", "zlib-rs": "zlib-rs", "miniz": "miniz_oxide"}
 UNPACK, PACK = ["unpack", "unzip", "idat"], ["package", "zip", "png"]
 LEVELS = [1, 6, 9]
+# Rust engines that flate2 cannot use, so the benchmark calls them directly.
+DIRECT = ["deflate-turbo", "zune-inflate", "zenflate", "zflate", "giong-flate"]
 
 # Each file brings its own background, so it stays readable wherever it is shown.
 STYLE = """
@@ -51,14 +53,14 @@ text.ferroflate { fill: #c4302b; font-weight: 600 }
 """
 
 
-def load(run):
+def load(run, wanted="apps"):
     """The machine, the rounds, and {(engine, scenario, level): {file: (ns, raw, made)}}."""
     times, sizes = collections.defaultdict(list), {}
     for line in (run / "samples.tsv").read_text().splitlines():
         if line.startswith("#"):
             continue
         _, suite, engine, scenario, level, file, raw, made, _, _, ns = line.split("\t")
-        if suite == "apps":
+        if suite == wanted:
             key = engine, scenario, int(level), file
             times[key].append(int(ns))
             sizes[key] = int(raw), int(made)
@@ -181,6 +183,54 @@ def tradeoff(runs, note):
     write("tradeoff", y + 18, title, " ".join(desc), body)
 
 
+def engines(folders, version):
+    runs = [load(run, "engines") for run in folders]
+    rust = {json.loads((run / "environment.json").read_text())["rustc"].split()[1] for run in folders}
+    left, gap, width, top = [136, 492], 20, 220, 128
+    tasks = [("Decompress", "decode", 0, "")] + [(f"Compress, level {l}", "encode", l, "") for l in LEVELS]
+    tasks.append(("Decompress 4 KiB pieces", "decode-pieces", 0, "@4096"))
+
+    def compare(cases, engine, scenario, level, end):
+        """Speed against miniz_oxide, and for compression how much larger the output is."""
+        ours, base = ({f: v for f, v in cases[e, scenario, level].items() if f.endswith(end)} for e in (engine, "miniz"))
+        assert ours and ours.keys() == base.keys()
+        return (statistics.geometric_mean(base[f][0] / ours[f][0] for f in ours),
+                level and sum(v[2] for v in ours.values()) / sum(v[2] for v in base.values()) - 1)
+
+    found = [[[compare(cases, engine, *task[1:]) for engine in ["ferroflate"] + DIRECT] for task in tasks]
+             for *_, cases in runs]
+    scale = width / max(times for panel in found for group in panel for times, _ in group)
+    title = "ferroflate and five more Rust engines"
+    body = [text(24, 36, title, "title"),
+            text(24, 58, "How many times as fast as miniz_oxide on the Silesia files. Longer bars are faster.", "soft"),
+            text(24, 76, "For compression, the percentage compares the output size with miniz_oxide's. Below zero is smaller.", "soft")]
+    desc = []
+    for x, (cpu, *_), panel in zip(left, runs, found):
+        body.append(text(x, 108, cpu, "head"))
+        y = top
+        for (task, _, level, _), group in zip(tasks, panel):
+            if x == left[0]:
+                body.append(text(24, y + 12, task, "head"))
+            y += 22
+            body.append(line(x + scale, y - 3, x + scale, y + len(group) * gap - 3, "axis"))
+            said = []
+            for engine, (times, grew) in zip(["ferroflate"] + DIRECT, group):
+                kind = "ferroflate" if engine == "ferroflate" else ""
+                label = f"{times:.2f}x" + (f", {grew:+.1%}" if level else "")
+                said.append(f"{engine} {label}")
+                if x == left[0]:
+                    body.append(text(24, y + 11, engine, kind))
+                body.append(f'<rect x="{x}" y="{y}" width="{times * scale:.1f}" height="14" rx="2" class="bar {kind or "zlib-rs"}"/>')
+                body.append(text(x + times * scale + 6, y + 11, label, kind or "soft"))
+                y += gap
+            desc.append(f"{cpu}, {task}: {'; '.join(said)}.")
+            y += 14
+    rounds = " and ".join(f"{n} rounds on the {cpu}" for cpu, n, _ in runs)
+    body += [text(24, y + 12, f"ferroflate {version} through flate2, the other five called directly. Rust {', '.join(sorted(rust))}, 1 thread.", "soft small"),
+             text(24, y + 30, f"Geometric mean over 12 files, {rounds}.", "soft small")]
+    write("engines", y + 48, title, " ".join(desc), body)
+
+
 def main():
     if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
@@ -192,6 +242,7 @@ def main():
             f"1 thread, {rounds} rounds.")
     speed(runs, note)
     tradeoff(runs, note)
+    engines([Path(run) for run in sys.argv[2:]], sys.argv[1])
 
 
 main()
