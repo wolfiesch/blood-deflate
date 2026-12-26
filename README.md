@@ -4,7 +4,7 @@ Fast DEFLATE and zlib compression and decompression in safe Rust.
 
 [![crates.io](https://img.shields.io/crates/v/blood-deflate.svg)](https://crates.io/crates/blood-deflate) [![docs.rs](https://img.shields.io/docsrs/blood-deflate)](https://docs.rs/blood-deflate) [![License: MIT AND BSD-3-Clause](https://img.shields.io/crates/l/blood-deflate.svg)](#license)
 
-- **Fast.** Decompresses 2.6 to 2.8 times as fast as miniz_oxide, flate2's default engine. Compresses 3.3 to 3.9 times as fast at level 6, and the output is 0.1% larger.
+- **Fast.** Decompresses 2.6 to 2.8 times as fast as miniz_oxide, flate2's default engine. Compresses 3.3 to 4.0 times as fast at level 6, and the output is 0.1% larger.
 - **Safe.** The library forbids `unsafe` code. Its one dependency, `simd-adler32`, uses some for the zlib checksum.
 - **Portable.** Builds with Rust 1.67 and without `std`. It needs no C compiler and no special CPU features.
 - **Streaming.** Input and output can come in pieces of any size.
@@ -21,22 +21,22 @@ How many times as fast blood-deflate is as each Rust engine, all through [flate2
 
 | | | miniz_oxide (flate2's default) | zlib-rs | sirocco |
 |---|---|---|---|---|
-| AMD Ryzen 9 9950X3D | Decompress | 2.59x | 1.62x | 1.22x |
-|  | Compress, level 1 | 1.83x (10.5% smaller) | 1.19x (23.3% smaller) | 1.43x (0.8% smaller) |
-|  | Compress, level 6 | 3.94x (0.1% larger) | 1.85x (0.4% smaller) | 1.35x (0.3% smaller) |
-|  | Compress, level 9 | 4.47x (2.6% smaller) | 3.38x (2.0% smaller) | 1.04x (2.7% smaller) |
-| Apple M1 | Decompress | 2.82x | 1.76x | 1.15x |
-|  | Compress, level 1 | 1.73x (10.5% smaller) | 1.28x (23.3% smaller) | 1.36x (0.8% smaller) |
-|  | Compress, level 6 | 3.26x (0.1% larger) | 1.78x (0.4% smaller) | 1.19x (0.3% smaller) |
-|  | Compress, level 9 | 3.94x (2.6% smaller) | 3.13x (2.0% smaller) | 0.96x (2.7% smaller) |
+| AMD Ryzen 9 9950X3D | Decompress | 2.60x | 1.63x | 1.25x |
+|  | Compress, level 1 | 1.88x (10.5% smaller) | 1.22x (23.3% smaller) | 1.43x (0.8% smaller) |
+|  | Compress, level 6 | 3.96x (0.1% larger) | 1.83x (0.4% smaller) | 1.34x (0.3% smaller) |
+|  | Compress, level 9 | 4.59x (2.6% smaller) | 3.53x (2.0% smaller) | 1.07x (2.7% smaller) |
+| Apple M1 | Decompress | 2.83x | 1.76x | 1.17x |
+|  | Compress, level 1 | 1.72x (10.5% smaller) | 1.29x (23.3% smaller) | 1.37x (0.8% smaller) |
+|  | Compress, level 6 | 3.29x (0.1% larger) | 1.80x (0.4% smaller) | 1.20x (0.3% smaller) |
+|  | Compress, level 9 | 3.92x (2.6% smaller) | 3.12x (2.0% smaller) | 0.96x (2.7% smaller) |
 
-Each speed is a geometric mean over the files. The charts and the table show version 0.1.0.
+Each speed is a geometric mean over the files. The charts and the table show version 0.1.1.
 
-[EVIDENCE.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE.md) has every measurement, and a list of every case where blood-deflate is slower or writes more. The main ones:
+[EVIDENCE-0.1.1.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE-0.1.1.md) has every measurement, and a list of every case where blood-deflate is slower or writes more. The main ones:
 
-- **Decompressing many tiny inputs.** In version 0.1.0, with a new decoder for each input, sirocco is faster up to 4 KiB. blood-deflate runs at 0.53 to 0.62 times its speed at 64 bytes, 0.73 to 0.79 at 256 bytes and 0.95 to 0.96 at 4 KiB. If you reuse one decoder with `reset`, it runs at 0.88 to 1.00 times sirocco's speed.
-- **Compressing inputs of about 1 KiB with a reused compressor.** At level 6, version 0.1.1 runs at 0.83 to 0.87 times sirocco's speed. With a new compressor for each input it is 1.04 to 1.10 times as fast.
-- **ZIP files at level 9.** It runs at 0.88 to 0.95 times sirocco's speed, with 1.7% smaller output.
+- **Decompressing inputs of about 4 KiB.** It runs at 0.96 to 1.00 times sirocco's speed.
+- **Compressing inputs of about 1 KiB with a reused compressor.** At level 6, it runs at 0.83 to 0.87 times sirocco's speed, and at 0.95 times for 256 bytes on the M1. With a new compressor for each 1 KiB input, it is 1.02 to 1.04 times as fast.
+- **ZIP and .crate files at level 9.** For ZIP files, it runs at 0.89 to 0.97 times sirocco's speed, with 1.7% smaller output. For .crate files on the M1, it runs at 0.93 times, with 3.6% smaller output.
 
 To repeat the measurements, run `python3 bench/bench.py`.
 
