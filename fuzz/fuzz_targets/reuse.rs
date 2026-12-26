@@ -1,8 +1,8 @@
 #![no_main]
 //! Decode three streams through one decoder, some with a small zlib window. After `reset`, each
 //! must decode as in a new decoder. Inputs of the `decode` target are useful seeds.
-use blood_deflate::inflate::{Error, Inflater};
-use blood_deflate_fuzz::expand;
+use ferroflate::inflate::{Error, Inflater};
+use ferroflate_fuzz::expand;
 use flate2::{Compress, Compression, FlushCompress, Status};
 use libfuzzer_sys::fuzz_target;
 

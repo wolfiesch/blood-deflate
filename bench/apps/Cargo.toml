@@ -8,7 +8,7 @@ publish = false
 # on flate2's defaults and miniz_oxide outranks sirocco.
 [features]
 miniz = ["flate2/rust_backend"]
-blood = ["flate2/blood-deflate"]
+ferroflate = ["flate2/ferroflate"]
 sirocco = ["flate2/sirocco"]
 zlib-rs = ["flate2/zlib-rs"]
 zlib-ng = ["flate2/zlib-ng"]

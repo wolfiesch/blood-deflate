@@ -8,11 +8,11 @@
 //! let data = b"to be, or not to be, that is the question".repeat(100);
 //!
 //! // One call:
-//! let stream = blood_deflate::deflate(&data, 6);
+//! let stream = ferroflate::deflate(&data, 6);
 //! assert!(stream.len() < data.len() / 20);
 //!
 //! // Many inputs: reuse the tables and append to your own buffer.
-//! let mut encoder = blood_deflate::Deflater::new();
+//! let mut encoder = ferroflate::Deflater::new();
 //! let mut out = Vec::new();
 //! for part in data.chunks(1000) {
 //!     out.clear();
@@ -127,7 +127,7 @@ impl Deflater {
     /// arguments, so it does not matter which `Deflater` makes it or when.
     ///
     /// ```
-    /// use blood_deflate::{inflate::Inflater, Deflater};
+    /// use ferroflate::{inflate::Inflater, Deflater};
     ///
     /// let data = b"to be, or not to be, that is the question".repeat(100);
     /// let mut deflater = Deflater::new();

@@ -1,5 +1,5 @@
 //! Decoder state, format errors, history bounds and zlib compatibility.
-use blood_deflate::inflate::{Error, Inflater};
+use ferroflate::inflate::{Error, Inflater};
 use miniz_oxide::deflate::{compress_to_vec, compress_to_vec_zlib};
 use miniz_oxide::inflate::decompress_to_vec;
 

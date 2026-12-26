@@ -1,6 +1,6 @@
 #![no_main]
 //! Compresses two generated inputs of up to 512 KiB through one encoder.
-use blood_deflate_fuzz::{check, expand};
+use ferroflate_fuzz::{check, expand};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|input: &[u8]| {
@@ -8,7 +8,7 @@ fuzz_target!(|input: &[u8]| {
         return;
     };
     let (a, b) = program.split_at(program.len() * *split as usize / 256);
-    let mut encoder = blood_deflate::Deflater::new();
+    let mut encoder = ferroflate::Deflater::new();
     check(&mut encoder, &expand(a, 1 << 19), levels % 11);
     check(&mut encoder, &expand(b, 1 << 19), levels / 11 % 11);
 });

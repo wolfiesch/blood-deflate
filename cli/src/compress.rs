@@ -2,8 +2,8 @@
 //! with the 32 KiB before it as history, so the output does not depend on the number of threads.
 
 use crate::Fail;
-use blood_deflate::Deflater;
 use crc32fast::Hasher;
+use ferroflate::Deflater;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::sync::{mpsc, Mutex};

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 602" width="840" height="602" role="img" aria-labelledby="speed-title speed-desc">
 <title id="speed-title">Speed compared with miniz_oxide</title>
-<desc id="speed-desc">AMD Ryzen 9 9950X3D, Decompress: blood-deflate 2.75x, sirocco 2.08x, zlib-rs 1.58x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 1: blood-deflate 1.88x, sirocco 1.30x, zlib-rs 1.55x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 6: blood-deflate 4.07x, sirocco 2.95x, zlib-rs 2.14x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 9: blood-deflate 4.89x, sirocco 4.30x, zlib-rs 1.29x, miniz_oxide 1.00x. Apple M1, Decompress: blood-deflate 2.97x, sirocco 2.43x, zlib-rs 1.59x, miniz_oxide 1.00x. Apple M1, Compress, level 1: blood-deflate 1.73x, sirocco 1.26x, zlib-rs 1.34x, miniz_oxide 1.00x. Apple M1, Compress, level 6: blood-deflate 3.46x, sirocco 2.74x, zlib-rs 1.84x, miniz_oxide 1.00x. Apple M1, Compress, level 9: blood-deflate 4.33x, sirocco 4.08x, zlib-rs 1.25x, miniz_oxide 1.00x.</desc>
+<desc id="speed-desc">AMD Ryzen 9 9950X3D, Decompress: ferroflate 2.75x, sirocco 2.08x, zlib-rs 1.58x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 1: ferroflate 1.88x, sirocco 1.30x, zlib-rs 1.55x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 6: ferroflate 4.07x, sirocco 2.95x, zlib-rs 2.14x, miniz_oxide 1.00x. AMD Ryzen 9 9950X3D, Compress, level 9: ferroflate 4.89x, sirocco 4.30x, zlib-rs 1.29x, miniz_oxide 1.00x. Apple M1, Decompress: ferroflate 2.97x, sirocco 2.43x, zlib-rs 1.59x, miniz_oxide 1.00x. Apple M1, Compress, level 1: ferroflate 1.73x, sirocco 1.26x, zlib-rs 1.34x, miniz_oxide 1.00x. Apple M1, Compress, level 6: ferroflate 3.46x, sirocco 2.74x, zlib-rs 1.84x, miniz_oxide 1.00x. Apple M1, Compress, level 9: ferroflate 4.33x, sirocco 4.08x, zlib-rs 1.25x, miniz_oxide 1.00x.</desc>
 <style>
 text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; fill: #1f2328 }
 .title { font-size: 18px; font-weight: 600 }
@@ -10,24 +10,24 @@ text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Aria
 .card { fill: #ffffff; stroke: #d1d9e0 }
 .grid { stroke: #e4e8ec }
 .axis { stroke: #818b98 }
-.blood { --c: #c4302b }
+.ferroflate { --c: #c4302b }
 .sirocco { --c: #57606a }
 .zlib-rs { --c: #8c959f }
 .miniz { --c: #b9c0c8 }
 .bar, .dot { fill: var(--c) }
 .path { stroke: var(--c); fill: none; stroke-width: 2 }
-text.blood { fill: #c4302b; font-weight: 600 }
+text.ferroflate { fill: #c4302b; font-weight: 600 }
 @media (prefers-color-scheme: dark) {
   text { fill: #f0f6fc }
   .soft { fill: #9198a1 }
   .card { fill: #0d1117; stroke: #3d444d }
   .grid { stroke: #262c34 }
   .axis { stroke: #656c76 }
-  .blood { --c: #ff6a60 }
+  .ferroflate { --c: #ff6a60 }
   .sirocco { --c: #b1bac4 }
   .zlib-rs { --c: #7d8590 }
   .miniz { --c: #545d68 }
-  text.blood { fill: #ff6a60 }
+  text.ferroflate { fill: #ff6a60 }
 }
 </style>
 <rect x="0.5" y="0.5" width="839" height="601" rx="8" class="card"/>
@@ -36,9 +36,9 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <text x="136.0" y="88.0" class="head" text-anchor="start">AMD Ryzen 9 9950X3D</text>
 <text x="24.0" y="120.0" class="head" text-anchor="start">Decompress</text>
 <line x1="192.0" y1="127.0" x2="192.0" y2="207.0" class="axis"/>
-<text x="24.0" y="141.0" class="blood" text-anchor="start">blood-deflate</text>
-<rect x="136" y="130" width="153.8" height="14" rx="2" class="bar blood"/>
-<text x="295.8" y="141.0" class="blood" text-anchor="start">2.75x</text>
+<text x="24.0" y="141.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="130" width="153.8" height="14" rx="2" class="bar ferroflate"/>
+<text x="295.8" y="141.0" class="ferroflate" text-anchor="start">2.75x</text>
 <text x="24.0" y="161.0" class="" text-anchor="start">sirocco</text>
 <rect x="136" y="150" width="116.3" height="14" rx="2" class="bar sirocco"/>
 <text x="258.3" y="161.0" class="soft" text-anchor="start">2.08x</text>
@@ -50,9 +50,9 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <text x="198.0" y="201.0" class="soft" text-anchor="start">1.00x</text>
 <text x="24.0" y="236.0" class="head" text-anchor="start">Compress, level 1</text>
 <line x1="192.0" y1="243.0" x2="192.0" y2="323.0" class="axis"/>
-<text x="24.0" y="257.0" class="blood" text-anchor="start">blood-deflate</text>
-<rect x="136" y="246" width="105.0" height="14" rx="2" class="bar blood"/>
-<text x="247.0" y="257.0" class="blood" text-anchor="start">1.88x</text>
+<text x="24.0" y="257.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="246" width="105.0" height="14" rx="2" class="bar ferroflate"/>
+<text x="247.0" y="257.0" class="ferroflate" text-anchor="start">1.88x</text>
 <text x="24.0" y="277.0" class="" text-anchor="start">sirocco</text>
 <rect x="136" y="266" width="72.9" height="14" rx="2" class="bar sirocco"/>
 <text x="214.9" y="277.0" class="soft" text-anchor="start">1.30x</text>
@@ -64,9 +64,9 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <text x="198.0" y="317.0" class="soft" text-anchor="start">1.00x</text>
 <text x="24.0" y="352.0" class="head" text-anchor="start">Compress, level 6</text>
 <line x1="192.0" y1="359.0" x2="192.0" y2="439.0" class="axis"/>
-<text x="24.0" y="373.0" class="blood" text-anchor="start">blood-deflate</text>
-<rect x="136" y="362" width="227.8" height="14" rx="2" class="bar blood"/>
-<text x="369.8" y="373.0" class="blood" text-anchor="start">4.07x</text>
+<text x="24.0" y="373.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="362" width="227.8" height="14" rx="2" class="bar ferroflate"/>
+<text x="369.8" y="373.0" class="ferroflate" text-anchor="start">4.07x</text>
 <text x="24.0" y="393.0" class="" text-anchor="start">sirocco</text>
 <rect x="136" y="382" width="165.0" height="14" rx="2" class="bar sirocco"/>
 <text x="307.0" y="393.0" class="soft" text-anchor="start">2.95x</text>
@@ -78,9 +78,9 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <text x="198.0" y="433.0" class="soft" text-anchor="start">1.00x</text>
 <text x="24.0" y="468.0" class="head" text-anchor="start">Compress, level 9</text>
 <line x1="192.0" y1="475.0" x2="192.0" y2="555.0" class="axis"/>
-<text x="24.0" y="489.0" class="blood" text-anchor="start">blood-deflate</text>
-<rect x="136" y="478" width="273.8" height="14" rx="2" class="bar blood"/>
-<text x="415.8" y="489.0" class="blood" text-anchor="start">4.89x</text>
+<text x="24.0" y="489.0" class="ferroflate" text-anchor="start">ferroflate</text>
+<rect x="136" y="478" width="273.8" height="14" rx="2" class="bar ferroflate"/>
+<text x="415.8" y="489.0" class="ferroflate" text-anchor="start">4.89x</text>
 <text x="24.0" y="509.0" class="" text-anchor="start">sirocco</text>
 <rect x="136" y="498" width="240.6" height="14" rx="2" class="bar sirocco"/>
 <text x="382.6" y="509.0" class="soft" text-anchor="start">4.30x</text>
@@ -92,8 +92,8 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <text x="198.0" y="549.0" class="soft" text-anchor="start">1.00x</text>
 <text x="492.0" y="88.0" class="head" text-anchor="start">Apple M1</text>
 <line x1="548.0" y1="127.0" x2="548.0" y2="207.0" class="axis"/>
-<rect x="492" y="130" width="166.5" height="14" rx="2" class="bar blood"/>
-<text x="664.5" y="141.0" class="blood" text-anchor="start">2.97x</text>
+<rect x="492" y="130" width="166.5" height="14" rx="2" class="bar ferroflate"/>
+<text x="664.5" y="141.0" class="ferroflate" text-anchor="start">2.97x</text>
 <rect x="492" y="150" width="136.0" height="14" rx="2" class="bar sirocco"/>
 <text x="634.0" y="161.0" class="soft" text-anchor="start">2.43x</text>
 <rect x="492" y="170" width="89.0" height="14" rx="2" class="bar zlib-rs"/>
@@ -101,8 +101,8 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <rect x="492" y="190" width="56.0" height="14" rx="2" class="bar miniz"/>
 <text x="554.0" y="201.0" class="soft" text-anchor="start">1.00x</text>
 <line x1="548.0" y1="243.0" x2="548.0" y2="323.0" class="axis"/>
-<rect x="492" y="246" width="97.1" height="14" rx="2" class="bar blood"/>
-<text x="595.1" y="257.0" class="blood" text-anchor="start">1.73x</text>
+<rect x="492" y="246" width="97.1" height="14" rx="2" class="bar ferroflate"/>
+<text x="595.1" y="257.0" class="ferroflate" text-anchor="start">1.73x</text>
 <rect x="492" y="266" width="70.6" height="14" rx="2" class="bar sirocco"/>
 <text x="568.6" y="277.0" class="soft" text-anchor="start">1.26x</text>
 <rect x="492" y="286" width="75.2" height="14" rx="2" class="bar zlib-rs"/>
@@ -110,8 +110,8 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <rect x="492" y="306" width="56.0" height="14" rx="2" class="bar miniz"/>
 <text x="554.0" y="317.0" class="soft" text-anchor="start">1.00x</text>
 <line x1="548.0" y1="359.0" x2="548.0" y2="439.0" class="axis"/>
-<rect x="492" y="362" width="193.5" height="14" rx="2" class="bar blood"/>
-<text x="691.5" y="373.0" class="blood" text-anchor="start">3.46x</text>
+<rect x="492" y="362" width="193.5" height="14" rx="2" class="bar ferroflate"/>
+<text x="691.5" y="373.0" class="ferroflate" text-anchor="start">3.46x</text>
 <rect x="492" y="382" width="153.6" height="14" rx="2" class="bar sirocco"/>
 <text x="651.6" y="393.0" class="soft" text-anchor="start">2.74x</text>
 <rect x="492" y="402" width="102.9" height="14" rx="2" class="bar zlib-rs"/>
@@ -119,13 +119,13 @@ text.blood { fill: #c4302b; font-weight: 600 }
 <rect x="492" y="422" width="56.0" height="14" rx="2" class="bar miniz"/>
 <text x="554.0" y="433.0" class="soft" text-anchor="start">1.00x</text>
 <line x1="548.0" y1="475.0" x2="548.0" y2="555.0" class="axis"/>
-<rect x="492" y="478" width="242.7" height="14" rx="2" class="bar blood"/>
-<text x="740.7" y="489.0" class="blood" text-anchor="start">4.33x</text>
+<rect x="492" y="478" width="242.7" height="14" rx="2" class="bar ferroflate"/>
+<text x="740.7" y="489.0" class="ferroflate" text-anchor="start">4.33x</text>
 <rect x="492" y="498" width="228.7" height="14" rx="2" class="bar sirocco"/>
 <text x="726.7" y="509.0" class="soft" text-anchor="start">4.08x</text>
 <rect x="492" y="518" width="70.2" height="14" rx="2" class="bar zlib-rs"/>
 <text x="568.2" y="529.0" class="soft" text-anchor="start">1.25x</text>
 <rect x="492" y="538" width="56.0" height="14" rx="2" class="bar miniz"/>
 <text x="554.0" y="549.0" class="soft" text-anchor="start">1.00x</text>
-<text x="24.0" y="584.0" class="soft small" text-anchor="start">blood-deflate 0.1.2 through flate2, 84 real files (packages, ZIP files and PNG images), 1 thread, 10 and 8 rounds.</text>
+<text x="24.0" y="584.0" class="soft small" text-anchor="start">ferroflate 0.1.2 through flate2, 84 real files (packages, ZIP files and PNG images), 1 thread, 10 and 8 rounds.</text>
 </svg>

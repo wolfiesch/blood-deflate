@@ -38,13 +38,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CORPUS = ROOT / "corpus"
 FLATE2_COMMIT = "5ee4f4c533cc22071f7e4284400adf6083c43dd3"  # rust-lang/flate2-rs, with flate2.patch on top
-FLATE2 = ["miniz", "zlib-rs", "sirocco", "blood", "zlib-ng"]
+FLATE2 = ["miniz", "zlib-rs", "sirocco", "ferroflate", "zlib-ng"]
 SUITES = {
     "apps": (FLATE2, "engine-compare", "."),
     "engines": (FLATE2 + ["fdeflate", "libdeflate"], "engines", "silesia"),
 }
 NAMES = {
-    "miniz": "miniz_oxide", "blood": "blood-deflate", "zlib-rs": "zlib-rs", "sirocco": "sirocco",
+    "miniz": "miniz_oxide", "ferroflate": "ferroflate", "zlib-rs": "zlib-rs", "sirocco": "sirocco",
     "zlib-ng": "zlib-ng (C)", "fdeflate": "fdeflate", "libdeflate": "libdeflate (C)",
 }
 CASES = {
@@ -86,9 +86,9 @@ def download():
 
 
 def fetch_flate2():
-    """flate2 with a blood-deflate backend, and without a default engine."""
+    """flate2 with a ferroflate backend, and without a default engine."""
     clone = ROOT / "flate2"
-    if (clone / "src/ffi/blood.rs").exists():
+    if (clone / "src/ffi/ferroflate.rs").exists():
         return
     if not clone.exists():
         subprocess.check_call(["git", "clone", "-q", "https://github.com/rust-lang/flate2-rs", str(clone)])

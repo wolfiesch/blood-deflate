@@ -1,8 +1,8 @@
-# blood-deflate
+# ferroflate
 
 Fast DEFLATE, zlib and gzip compression and decompression in safe Rust.
 
-[![crates.io](https://img.shields.io/crates/v/blood-deflate.svg)](https://crates.io/crates/blood-deflate) [![docs.rs](https://img.shields.io/docsrs/blood-deflate)](https://docs.rs/blood-deflate) [![License: MIT AND BSD-3-Clause](https://img.shields.io/crates/l/blood-deflate.svg)](#license)
+[![crates.io](https://img.shields.io/crates/v/ferroflate.svg)](https://crates.io/crates/ferroflate) [![docs.rs](https://img.shields.io/docsrs/ferroflate)](https://docs.rs/ferroflate) [![License: MIT AND BSD-3-Clause](https://img.shields.io/crates/l/ferroflate.svg)](#license)
 
 - **Fast.** Decompresses 2.7 to 3.0 times as fast as miniz_oxide, flate2's default engine. Compresses 3.5 to 4.1 times as fast at level 6, and the output is 0.1% larger.
 - **Safe.** The library forbids `unsafe` code. Its two dependencies, `simd-adler32` and `crc32fast`, use some for the zlib and gzip checksums.
@@ -13,11 +13,11 @@ This crate is new, and the API may still change.
 
 ## Speed
 
-![Bar chart of speed compared with miniz_oxide on 84 real files. On an AMD Ryzen 9 9950X3D and an Apple M1, blood-deflate is fastest on average at decompression and at levels 1, 6 and 9. At level 9, it is 1.14 times as fast as sirocco on the Ryzen and 1.06 times on the M1.](https://raw.githubusercontent.com/wolfiesch/blood-deflate/main/charts/speed.svg)
+![Bar chart of speed compared with miniz_oxide on 84 real files. On an AMD Ryzen 9 9950X3D and an Apple M1, ferroflate is fastest on average at decompression and at levels 1, 6 and 9. At level 9, it is 1.14 times as fast as sirocco on the Ryzen and 1.06 times on the M1.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/speed.svg)
 
-![Compression speed against space saved at levels 1, 6 and 9 for blood-deflate, sirocco, zlib-rs and miniz_oxide on both machines.](https://raw.githubusercontent.com/wolfiesch/blood-deflate/main/charts/tradeoff.svg)
+![Compression speed against space saved at levels 1, 6 and 9 for ferroflate, sirocco, zlib-rs and miniz_oxide on both machines.](https://raw.githubusercontent.com/wolfiesch/ferroflate/main/charts/tradeoff.svg)
 
-How many times as fast blood-deflate is as each Rust engine, all through [flate2](https://github.com/rust-lang/flate2-rs), on 84 real files. In parentheses: how the size of its output compares.
+How many times as fast ferroflate is as each Rust engine, all through [flate2](https://github.com/rust-lang/flate2-rs), on 84 real files. In parentheses: how the size of its output compares.
 
 | | | miniz_oxide (flate2's default) | zlib-rs | sirocco |
 |---|---|---|---|---|
@@ -32,12 +32,12 @@ How many times as fast blood-deflate is as each Rust engine, all through [flate2
 
 Each speed is a geometric mean over the files. The charts and the table show version 0.1.2.
 
-[EVIDENCE-0.1.2.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE-0.1.2.md) has every measurement, and a list of every case where blood-deflate is slower or writes more. The main ones:
+[EVIDENCE-0.1.2.md](https://github.com/wolfiesch/ferroflate/blob/main/EVIDENCE-0.1.2.md) has every measurement, and a list of every case where ferroflate is slower or writes more. The main ones:
 
 - **Decompressing inputs of about 4 KiB.** It runs at 0.98 to 1.00 times sirocco's speed.
 - **Compressing inputs of about 1 KiB with a reused compressor.** At level 6, it runs at 0.83 to 0.87 times sirocco's speed, and at 0.96 times for 256 bytes on the M1. With a new compressor for each 1 KiB input, it is 1.00 to 1.06 times as fast.
 - **ZIP files at level 9.** Many of them compress more slowly than with sirocco: 15 of 24 on the M1 and 11 of 24 on the Ryzen. On average, it runs at 0.99 times sirocco's speed on the M1 and 1.05 times on the Ryzen, but one Office file raises both numbers a lot, as it compresses about 4 times as fast. Without that file, the averages are 0.93 and 0.98. The output is 1.5% smaller.
-- **PNG images other than photos at level 9.** The 12 photos compress 1.50 times as fast as with sirocco on the M1, and 1.76 times on the Ryzen. The other 24 images average 0.96 and 0.98 times. Over all 84 real files, blood-deflate is faster on 48 on the M1 and on 57 on the Ryzen.
+- **PNG images other than photos at level 9.** The 12 photos compress 1.50 times as fast as with sirocco on the M1, and 1.76 times on the Ryzen. The other 24 images average 0.96 and 0.98 times. Over all 84 real files, ferroflate is faster on 48 on the M1 and on 57 on the Ryzen.
 - **256-byte inputs that barely compress.** On the M1, pieces of the Silesia file `sao` that are stored without compression take 4 to 9% longer to decompress than with version 0.1.1 in a test of the decoder alone, about 1 to 2 ns per piece. The full benchmark does not show it.
 - **Decompressing inputs of 256 bytes to 1 KiB on the Ryzen.** In the full benchmark, this takes 2.3% longer than with version 0.1.1. In a test of the decoder alone, averaged over ten placements of the code in memory, it takes 2.2% less time at 256 bytes and 0.9% less at 1 KiB.
 - **Compressing inputs of about 64 KiB with a new compressor for each, on the M1.** In some processes, this takes up to 1.5 times as long as with a reused compressor, because macOS spends extra time on the memory of each new compressor. Reusing one compressor avoided this in every run of our test. Version 0.1.1 has it too: of 20 starts, 14 were slow for `nci` and 18 for `mr`, against 12 and 17 with 0.1.2.
@@ -48,11 +48,11 @@ To repeat the measurements, run `python3 bench/bench.py`.
 
 ```toml
 [dependencies]
-blood-deflate = "0.2"
+ferroflate = "0.2"
 ```
 
 ```rust
-use blood_deflate::{inflate::Inflater, zlib};
+use ferroflate::{inflate::Inflater, zlib};
 
 let original = b"the quick brown fox ".repeat(100);
 let compressed = zlib(&original, 6);
@@ -66,7 +66,7 @@ assert_eq!(decoded, original);
 The zlib format is the one inside PNG and PDF files. For raw DEFLATE, as used inside ZIP files, call `deflate` and `Inflater::new(false)`. For `.gz` files, call `gzip` and `gzip::Decoder`:
 
 ```rust
-use blood_deflate::{gzip, gzip::Decoder};
+use ferroflate::{gzip, gzip::Decoder};
 
 let original = b"the quick brown fox ".repeat(100);
 let file = gzip(&original, 6);
@@ -100,7 +100,7 @@ To compress many separate inputs, reuse a `Deflater` and an output `Vec<u8>`. Ea
 
 ### Several threads
 
-To compress files from the command line on every core, use [wolf-zip](https://github.com/wolfiesch/blood-deflate/tree/main/cli), which takes gzip's options.
+To compress files from the command line on every core, use [wolf-zip](https://github.com/wolfiesch/ferroflate/tree/main/cli), which takes gzip's options.
 
 `Deflater::deflate_part` compresses one part of an input, with what comes before it as history. Compress the parts on any threads in any order, and join the outputs in order to get one DEFLATE stream.
 
@@ -119,7 +119,7 @@ To compress files from the command line on every core, use [wolf-zip](https://gi
 - **gzip** files with random headers, parts and damage are fuzzed against C zlib in the same way.
 - **The test suite** covers one-byte buffers, input cut off at every point, damaged streams and wrong checksums.
 
-[EVIDENCE.md](https://github.com/wolfiesch/blood-deflate/blob/main/EVIDENCE.md#fuzzing) lists the fuzzing done for each version.
+[EVIDENCE.md](https://github.com/wolfiesch/ferroflate/blob/main/EVIDENCE.md#fuzzing) lists the fuzzing done for each version.
 
 To fuzz it yourself, install `cargo-fuzz` and run `cargo +nightly fuzz run decode`, `reuse`, `gzip`, `stream`, `bytes` or `shapes`.
 
@@ -129,7 +129,7 @@ The compressor and decompressor started as a port from the standard library of t
 
 `Deflater::matching_blood()` still writes the same bytes as Blood v0.0.22. Blood numbers its levels differently: its levels 0 to 9 are 0, 2, 1, 3, 4, 6, 7, 8, 9 and 10 here. To check this against Blood itself, build the program in `parity/` and run `bash parity/run.sh PATH_TO_BINARY`.
 
-This project is independent of Blood and its authors.
+This project is independent of Blood and its authors. Up to version 0.2.0 it was called `blood-deflate`.
 
 ## License
 

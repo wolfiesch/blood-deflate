@@ -1,8 +1,10 @@
-# blood-deflate as a flate2 backend: measurements
+# ferroflate as a flate2 backend: measurements
+
+Up to version 0.2.0, ferroflate was called `blood-deflate`. Version 0.2.1 only changes the name.
 
 Measured with version 0.1.0, unless a section says otherwise. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) and [EVIDENCE-0.1.2.md](EVIDENCE-0.1.2.md) have the same tables for versions 0.1.1 and 0.1.2. [Changes in 0.1.1](#changes-in-011), [Changes in 0.1.2](#changes-in-012) and [Changes in 0.2.0](#changes-in-020) sum up what is different.
 
-This compares blood-deflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
+This compares ferroflate with the engines flate2 offers today, and with fdeflate and libdeflate. It covers what was asked for in the discussion of flate2's default backend: compression and decompression on varied inputs, geometric mean and total time, output size, a harness anyone can run, and safety.
 
 ## Reproduce it
 
@@ -21,7 +23,7 @@ These machines also do other work. A process counts only if it started at a 1-mi
 
 ## Real files and Silesia
 
-Each cell is the speed of blood-deflate relative to that engine, as geometric mean over the files / total time. Above 1.00, blood-deflate is faster. For compression, the percentage is the size of its output against that engine's; minus means smaller.
+Each cell is the speed of ferroflate relative to that engine, as geometric mean over the files / total time. Above 1.00, ferroflate is faster. For compression, the percentage is the size of its output against that engine's; minus means smaller.
 
 Each piece gets a new compressor or decompressor. All engines except fdeflate and libdeflate run through flate2.
 
@@ -31,7 +33,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Real files, decompression**
 
-| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+| Task | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
 |---|---|---|---|---|---|
 | Unpack .crate files | 2639 | 3.30 / 2.59 | 1.88 / 1.56 | 1.39 / 1.25 | 1.85 / 1.52 |
 | Unpack .crate files, 8 KiB reads | 3100 | 3.51 / 2.87 | 2.64 / 2.11 | 1.42 / 1.31 | 2.67 / 2.21 |
@@ -40,7 +42,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Real files, compression**
 
-| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+| Task | Level | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
 |---|---|---|---|---|---|---|
 | Make .crate files | 1 | 1009 | 2.15 / 2.08, -15.1% | 1.20 / 1.18, -19.8% | 1.51 / 1.50, +0.3% | 1.34 / 1.36, -19.8% |
 | Make .crate files | 6 | 403 | 4.30 / 4.72, +0.3% | 2.07 / 2.07, -0.8% | 1.47 / 1.39, -0.4% | 2.08 / 2.08, -0.8% |
@@ -54,7 +56,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Silesia, whole and in pieces, decompression**
 
-| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+| Task | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
 |---|---|---|---|---|---|---|---|
 | Decompress Silesia | 2370 | 3.08 / 3.04 | 1.81 / 1.79 | 1.52 / 1.51 | 1.89 / 1.86 | 2.06 / 2.02 | 1.40 / 1.43 |
 | Decompress pieces of 256 bytes | 181 | 2.04 / 2.01 | 1.34 / 1.41 | 0.75 / 0.78 | 1.08 / 1.26 | 1.48 / 1.64 | 0.74 / 0.79 |
@@ -64,7 +66,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Silesia, whole and in pieces, compression**
 
-| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+| Task | Level | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
 |---|---|---|---|---|---|---|---|---|
 | Compress Silesia | 1 | 678 | 2.23 / 2.25, -13.7% | 1.54 / 1.52, -19.7% | 1.47 / 1.46, -1.9% | 1.57 / 1.55, -19.7% | 0.41 / 0.42, -71.6% | 1.88 / 1.84, +2.9% |
 | Compress Silesia | 6 | 297 | 6.12 / 6.22, +0.7% | 2.46 / 2.42, -0.5% | 1.65 / 1.62, -0.4% | 2.40 / 2.38, -0.5% |  | 1.63 / 1.60, +1.6% |
@@ -78,7 +80,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Real files, decompression**
 
-| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+| Task | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
 |---|---|---|---|---|---|
 | Unpack .crate files | 2203 | 3.88 / 3.59 | 2.08 / 1.91 | 1.29 / 1.23 | 2.39 / 2.17 |
 | Unpack .crate files, 8 KiB reads | 2139 | 3.92 / 3.51 | 2.63 / 2.45 | 1.30 / 1.22 | 2.98 / 2.70 |
@@ -87,7 +89,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Real files, compression**
 
-| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
+| Task | Level | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) |
 |---|---|---|---|---|---|---|
 | Make .crate files | 1 | 653 | 1.93 / 1.88, -15.1% | 1.30 / 1.34, -19.8% | 1.37 / 1.35, +0.3% | 1.37 / 1.41, -19.8% |
 | Make .crate files | 6 | 279 | 3.48 / 3.80, +0.3% | 1.94 / 1.96, -0.8% | 1.24 / 1.21, -0.4% | 1.68 / 1.71, -0.8% |
@@ -101,7 +103,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Silesia, whole and in pieces, decompression**
 
-| Task | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+| Task | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
 |---|---|---|---|---|---|---|---|
 | Decompress Silesia | 1525 | 3.37 / 3.30 | 2.03 / 1.99 | 1.35 / 1.33 | 2.81 / 2.72 | 1.81 / 1.77 | 1.15 / 1.17 |
 | Decompress pieces of 256 bytes | 114 | 2.20 / 2.20 | 1.22 / 1.29 | 0.79 / 0.81 | 1.08 / 1.23 | 1.67 / 1.81 | 0.73 / 0.75 |
@@ -111,7 +113,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Silesia, whole and in pieces, compression**
 
-| Task | Level | blood-deflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
+| Task | Level | ferroflate MB/s | miniz_oxide | zlib-rs | sirocco | zlib-ng (C) | fdeflate | libdeflate (C) |
 |---|---|---|---|---|---|---|---|---|
 | Compress Silesia | 1 | 490 | 2.11 / 2.13, -13.7% | 1.69 / 1.67, -19.7% | 1.45 / 1.44, -1.9% | 1.92 / 1.89, -19.7% | 0.40 / 0.41, -71.6% | 1.77 / 1.75, +2.9% |
 | Compress Silesia | 6 | 206 | 4.69 / 4.83, +0.7% | 2.30 / 2.27, -0.5% | 1.41 / 1.39, -0.4% | 2.07 / 2.04, -0.5% |  | 1.53 / 1.51, +1.6% |
@@ -127,7 +129,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **AMD Ryzen 9 9950X3D, whole files, MB/s (higher is better)**
 
-| Case | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+| Case | miniz_oxide | zlib-rs | sirocco | ferroflate |
 |---|---|---|---|---|
 | compress level 1, Compress | 308 (87.6 MB) | 469 (94.1 MB) | 471 (77.1 MB) | 712 (75.6 MB) |
 | compress level 6, Compress | 48 (68.1 MB) | 122 (68.9 MB) | 182 (68.9 MB) | 300 (68.6 MB) |
@@ -138,7 +140,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **AMD Ryzen 9 9950X3D, small streams, ns per stream (lower is better)**
 
-| Case | Bytes | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+| Case | Bytes | miniz_oxide | zlib-rs | sirocco | ferroflate |
 |---|---|---|---|---|---|
 | compress, fresh | 64 | 3719 (15947 KB) | 4130 (14638 KB) | 2645 (14630 KB) | 1391 (14329 KB) |
 | compress, reset | 64 | 3130 (15947 KB) | 3183 (14638 KB) | 1530 (14630 KB) | 1361 (14329 KB) |
@@ -167,7 +169,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Apple M1, whole files, MB/s (higher is better)**
 
-| Case | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+| Case | miniz_oxide | zlib-rs | sirocco | ferroflate |
 |---|---|---|---|---|
 | compress level 1, Compress | 230 (87.6 MB) | 296 (94.1 MB) | 342 (77.1 MB) | 501 (75.6 MB) |
 | compress level 6, Compress | 42 (68.1 MB) | 91 (68.9 MB) | 149 (68.9 MB) | 207 (68.6 MB) |
@@ -178,7 +180,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 
 **Apple M1, small streams, ns per stream (lower is better)**
 
-| Case | Bytes | miniz_oxide | zlib-rs | sirocco | blood-deflate |
+| Case | Bytes | miniz_oxide | zlib-rs | sirocco | ferroflate |
 |---|---|---|---|---|---|
 | compress, fresh | 64 | 9170 (15947 KB) | 9884 (14638 KB) | 5202 (14630 KB) | 2174 (14329 KB) |
 | compress, reset | 64 | 6752 (15947 KB) | 6112 (14638 KB) | 2237 (14630 KB) | 2141 (14329 KB) |
@@ -205,7 +207,7 @@ fdeflate compresses at a single fast level, so it appears only at level 1. fdefl
 | decompress, fresh | 65536 | 163275 | 103002 | 69544 | 51907 |
 | decompress, reset | 65536 | 161509 | 102669 | 69135 | 51044 |
 
-## Where blood-deflate loses
+## Where ferroflate loses
 
 Every case above in which it is slower by either measure, or writes more bytes. Generated from the same data.
 
@@ -305,7 +307,7 @@ Every case above in which it is slower by either measure, or writes more bytes. 
 
 Everything above was measured with 0.1.0. Version 0.1.1 is faster at compressing and decompressing small inputs. The compressed output does not change. [EVIDENCE-0.1.1.md](EVIDENCE-0.1.1.md) repeats all measurements with it.
 
-This is the compression speed at level 6 relative to sirocco, for pieces of the Silesia files. In parentheses: the file with the lowest value. "New" means a new compressor for each piece, "reused" means one compressor with `reset`. Above 1.00, blood-deflate is faster.
+This is the compression speed at level 6 relative to sirocco, for pieces of the Silesia files. In parentheses: the file with the lowest value. "New" means a new compressor for each piece, "reused" means one compressor with `reset`. Above 1.00, ferroflate is faster.
 
 | Input | Ryzen, new | Ryzen, reused | M1, new | M1, reused |
 |---|---:|---:|---:|---:|
@@ -394,13 +396,13 @@ For each of the 120 files in [bench/files.json](bench/files.json), we ran `wolf-
 | Engine | `unsafe` blocks | `unsafe` functions |
 |---|---|---|
 | miniz_oxide | 0, forbidden | 0 |
-| blood-deflate | 0, forbidden | 0 |
+| ferroflate | 0, forbidden | 0 |
 | sirocco | 1, only with `std` | 0 |
 | zlib-rs | 390 | 116 |
 
-miniz_oxide and blood-deflate both take the zlib checksum from simd-adler32, which has 8 `unsafe` blocks and 28 `unsafe` functions.
+miniz_oxide and ferroflate both take the zlib checksum from simd-adler32, which has 8 `unsafe` blocks and 28 `unsafe` functions.
 
-blood-deflate builds with Rust 1.67, the same minimum as flate2.
+ferroflate builds with Rust 1.67, the same minimum as flate2.
 
 ### Fuzzing
 

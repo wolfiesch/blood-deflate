@@ -19,7 +19,7 @@ use std::time::Instant;
     feature = "miniz",
     feature = "zlib-rs",
     feature = "sirocco",
-    feature = "blood",
+    feature = "ferroflate",
     feature = "zlib-ng"
 ))]
 mod engine {
@@ -85,8 +85,8 @@ const ENGINE: &str = {
         "zlib-rs",
         #[cfg(feature = "sirocco")]
         "sirocco",
-        #[cfg(feature = "blood")]
-        "blood",
+        #[cfg(feature = "ferroflate")]
+        "ferroflate",
         #[cfg(feature = "zlib-ng")]
         "zlib-ng",
         #[cfg(feature = "fdeflate")]

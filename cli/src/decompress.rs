@@ -1,7 +1,7 @@
 //! Decompression. One thread decodes while another writes.
 
 use crate::Fail;
-use blood_deflate::{gzip::Decoder, inflate::Error};
+use ferroflate::{gzip::Decoder, inflate::Error};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::sync::mpsc;

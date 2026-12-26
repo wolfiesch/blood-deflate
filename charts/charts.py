@@ -15,7 +15,7 @@ import sys
 from html import escape
 from pathlib import Path
 
-ENGINES = {"blood": "blood-deflate", "sirocco": "sirocco", "zlib-rs": "zlib-rs", "miniz": "miniz_oxide"}
+ENGINES = {"ferroflate": "ferroflate", "sirocco": "sirocco", "zlib-rs": "zlib-rs", "miniz": "miniz_oxide"}
 UNPACK, PACK = ["unpack", "unzip", "idat"], ["package", "zip", "png"]
 LEVELS = [1, 6, 9]
 
@@ -29,24 +29,24 @@ text { font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Aria
 .card { fill: #ffffff; stroke: #d1d9e0 }
 .grid { stroke: #e4e8ec }
 .axis { stroke: #818b98 }
-.blood { --c: #c4302b }
+.ferroflate { --c: #c4302b }
 .sirocco { --c: #57606a }
 .zlib-rs { --c: #8c959f }
 .miniz { --c: #b9c0c8 }
 .bar, .dot { fill: var(--c) }
 .path { stroke: var(--c); fill: none; stroke-width: 2 }
-text.blood { fill: #c4302b; font-weight: 600 }
+text.ferroflate { fill: #c4302b; font-weight: 600 }
 @media (prefers-color-scheme: dark) {
   text { fill: #f0f6fc }
   .soft { fill: #9198a1 }
   .card { fill: #0d1117; stroke: #3d444d }
   .grid { stroke: #262c34 }
   .axis { stroke: #656c76 }
-  .blood { --c: #ff6a60 }
+  .ferroflate { --c: #ff6a60 }
   .sirocco { --c: #b1bac4 }
   .zlib-rs { --c: #7d8590 }
   .miniz { --c: #545d68 }
-  text.blood { fill: #ff6a60 }
+  text.ferroflate { fill: #ff6a60 }
 }
 """
 
@@ -121,9 +121,9 @@ def speed(runs, note):
                 times = speedup(cases, engine, level)
                 found.append(f"{name} {times:.2f}x")
                 if x == left[0]:
-                    body.append(text(24, y + 11, name, "blood" if engine == "blood" else ""))
+                    body.append(text(24, y + 11, name, "ferroflate" if engine == "ferroflate" else ""))
                 body.append(f'<rect x="{x}" y="{y}" width="{times * scale:.1f}" height="14" rx="2" class="bar {engine}"/>')
-                body.append(text(x + times * scale + 6, y + 11, f"{times:.2f}x", "blood" if engine == "blood" else "soft"))
+                body.append(text(x + times * scale + 6, y + 11, f"{times:.2f}x", "ferroflate" if engine == "ferroflate" else "soft"))
                 y += gap
             desc.append(f"{cpu}, {task}: {', '.join(found)}.")
             y += 14
@@ -134,7 +134,7 @@ def speed(runs, note):
 def tradeoff(runs, note):
     left, width, top, height = [68, 484], 320, 124, 280
     # Where each name goes from the dot of one level, clear of every line.
-    names = {"blood": (6, 12, -4), "sirocco": (1, 2, 20), "zlib-rs": (1, 10, 5), "miniz": (1, 10, 5)}
+    names = {"ferroflate": (6, 12, -4), "sirocco": (1, 2, 20), "zlib-rs": (1, 10, 5), "miniz": (1, 10, 5)}
     title = "Compression: speed against file size"
     body = [text(24, 36, title, "title"),
             text(24, 58, "The dots are levels 9, 6 and 1, from left to right. Right is faster, up is smaller output.", "soft")]
@@ -173,7 +173,7 @@ def tradeoff(runs, note):
             body += [f'<circle cx="{a:.1f}" cy="{b:.1f}" r="4.5" class="dot {engine}"/>' for a, b in at]
             level, dx, dy = names[engine]
             a, b = at[LEVELS.index(level)]
-            body.append(text(a + dx, b + dy, name, "blood" if engine == "blood" else "small"))
+            body.append(text(a + dx, b + dy, name, "ferroflate" if engine == "ferroflate" else "small"))
             desc.append(f"{cpu}, {name}: " + ", ".join(
                 f"level {l} {points[engine, l][0]:.0f} MB/s and {points[engine, l][1]:.1f}% saved" for l in LEVELS) + ".")
     y = top + height + 70
@@ -185,10 +185,10 @@ def main():
     if len(sys.argv) not in (3, 4):
         sys.exit(__doc__)
     runs = [load(Path(run)) for run in sys.argv[2:]]
-    count = {len(files(cases, "blood", level)) for *_, cases in runs for level in [0] + LEVELS}
+    count = {len(files(cases, "ferroflate", level)) for *_, cases in runs for level in [0] + LEVELS}
     assert len(count) == 1, "the runs cover different files"
     rounds = " and ".join(str(rounds) for _, rounds, _ in runs)
-    note = (f"blood-deflate {sys.argv[1]} through flate2, {count.pop()} real files (packages, ZIP files and PNG images), "
+    note = (f"ferroflate {sys.argv[1]} through flate2, {count.pop()} real files (packages, ZIP files and PNG images), "
             f"1 thread, {rounds} rounds.")
     speed(runs, note)
     tradeoff(runs, note)

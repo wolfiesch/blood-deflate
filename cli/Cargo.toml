@@ -1,17 +1,17 @@
 [package]
 name = "wolf-zip"
-version = "0.1.0"
+version = "0.1.1"
 description = "Compress and decompress .gz files on every core, with gzip's options."
 edition = "2021"
 license = "MIT AND BSD-3-Clause"
-repository = "https://github.com/wolfiesch/blood-deflate"
+repository = "https://github.com/wolfiesch/ferroflate"
 readme = "README.md"
 keywords = ["gzip", "compression", "parallel", "cli"]
 categories = ["command-line-utilities", "compression"]
 include = ["/src", "/tests", "/LICENSE", "/THIRD-PARTY-NOTICES.md", "/README.md"]
 
 [dependencies]
-blood-deflate = { version = "0.2.0", path = ".." }
+ferroflate = { version = "0.2.1", path = ".." }
 crc32fast = "1.5"
 ctrlc = { version = "3.4", features = ["termination"] }
 lexopt = "0.3"
